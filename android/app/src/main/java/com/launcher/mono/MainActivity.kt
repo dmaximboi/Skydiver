@@ -454,6 +454,12 @@ class MainActivity : ComponentActivity() {
         fun listNotifications(): String = SkyDiveNotificationListener.readStored(this@MainActivity)
 
         @JavascriptInterface
+        fun clearNotifications(): Boolean {
+            SkyDiveNotificationListener.clearStored(this@MainActivity)
+            return true
+        }
+
+        @JavascriptInterface
         fun dial(number: String): Boolean {
             return runCatching {
                 val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
