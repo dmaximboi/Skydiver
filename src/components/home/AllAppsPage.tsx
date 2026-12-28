@@ -21,7 +21,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import type { GoogleShortcutId, LauncherScreen } from "../../types/skydive";
+import type { LauncherScreen } from "../../types/skydive";
 import type { PhoneIntelTab } from "../intelligence/PhoneIntelligenceScreen";
 import {
   getInstalledDeviceApps,
