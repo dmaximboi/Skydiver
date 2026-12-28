@@ -28,12 +28,12 @@ export const GoogleSearchBar: React.FC<GoogleSearchBarProps> = ({
   return (
     <form
       onSubmit={handleSubmit}
-      className="w-full flex items-center gap-1.5 sm:gap-2 rounded-full bg-[#FFFFFF] border border-[#E5E5E5] px-3 py-0.5 sm:py-1 shadow-[0_2px_10px_rgba(0,0,0,0.06)] focus-within:border-[#171717]"
+      className="w-full min-h-[56px] flex items-center gap-2 sm:gap-2.5 rounded-full bg-[#FFFFFF] border border-[#E5E5E5] px-3.5 sm:px-4 py-2 shadow-[0_3px_14px_rgba(0,0,0,0.07)] focus-within:border-[#171717]"
     >
       <button
         type="submit"
         aria-label="Search Google"
-        className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#171717] text-[#FFFFFF] flex items-center justify-center font-bold text-[12px] sm:text-[13px] shrink-0"
+        className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#FFFFFF] flex items-center justify-center font-extrabold text-[20px] shrink-0"
       >
         G
       </button>
@@ -44,7 +44,7 @@ export const GoogleSearchBar: React.FC<GoogleSearchBarProps> = ({
         onChange={(e) => onChange(e.target.value)}
         placeholder="Google search..."
         aria-label="Google search"
-        className="flex-1 min-w-0 bg-transparent text-[12.5px] sm:text-[13.5px] text-[#171717] placeholder:text-[#A3A3A3] focus:outline-none py-1.5"
+        className="flex-1 min-w-0 bg-transparent text-[14px] sm:text-[15px] text-[#171717] placeholder:text-[#A3A3A3] focus:outline-none py-2.5"
       />
 
       <button
