@@ -26,8 +26,6 @@ export interface NativeLauncherBridge {
   aiRequest?: (token: string, provider: string, body: string, requestId: string) => void;
   saveFile?: (base64: string, fileName: string, mimeType: string) => boolean;
   openDefaultLauncherSettings?: () => void;
-  openCamera?: () => boolean;
-  openGallery?: () => boolean;
 }
 
 declare global {
