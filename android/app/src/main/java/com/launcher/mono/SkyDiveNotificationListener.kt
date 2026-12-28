@@ -45,5 +45,16 @@ class SkyDiveNotificationListener : NotificationListenerService() {
         fun clearStored(context: Context) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
         }
+
+        fun dismissStored(context: Context, id: String) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val current = runCatching { JSONArray(prefs.getString(KEY, "[]") ?: "[]") }.getOrElse { JSONArray() }
+            val next = JSONArray()
+            for (i in 0 until current.length()) {
+                val item = current.optJSONObject(i) ?: continue
+                if (item.optString("id") != id) next.put(item)
+            }
+            prefs.edit().putString(KEY, next.toString()).apply()
+        }
     }
 }
