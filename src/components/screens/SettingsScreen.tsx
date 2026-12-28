@@ -366,22 +366,30 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </>
         )}
 
-        {page === "permissions" &&
-          (
-            [
-              ["camera", "Camera"],
-              ["microphone", "Microphone"],
-              ["contacts", "Contacts"],
-              ["location", "Location"],
-            ] as const
-          ).map(([key, label]) => (
-            <Toggle
-              key={key}
-              title={label}
-              checked={settings.permissions[key]}
-              onChange={(next) => onUpdate({ ...settings, permissions: { ...settings.permissions, [key]: next } })}
-            />
-          ))}
+        {page === "permissions" && (
+          <>
+            <div className="mx-4 mt-2 rounded-xl border border-[#E5E5E5] bg-[#F5F5F5] p-3">
+              <p className="text-[12px] font-semibold">Your data stays under your control</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-[#737373]">
+                These switches record which features you want to use. They do not grant Android permissions by themselves. Android will show its own system permission prompt when a supported feature first needs access. You can deny access at any time.
+              </p>
+            </div>
+            {([
+              ["camera", "Camera", "Used only when you open Camera and start a preview."],
+              ["microphone", "Microphone", "Used for voice capture after you start a voice feature."],
+              ["contacts", "Contacts", "Contact access is not yet connected to the native contact provider."],
+              ["location", "Location", "Used only by supported location-aware features after system approval."],
+            ] as const).map(([key, label, summary]) => (
+              <Toggle
+                key={key}
+                title={label}
+                summary={summary}
+                checked={settings.permissions[key]}
+                onChange={(next) => onUpdate({ ...settings, permissions: { ...settings.permissions, [key]: next } })}
+              />
+            ))}
+          </>
+        )}
 
         {page === "about" && (
           <>
