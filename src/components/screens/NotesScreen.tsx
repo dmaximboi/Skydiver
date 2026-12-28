@@ -39,7 +39,7 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
   const voiceRecognitionRef = useRef<SpeechRecognitionHandle | null>(null);
 
   useEffect(() => () => {
-    voiceRecorderRef.current?.stop();
+    if (voiceRecorderRef.current?.state === "recording") voiceRecorderRef.current.stop();
     voiceRecognitionRef.current?.stop();
     voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
   }, []);
