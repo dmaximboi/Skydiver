@@ -460,6 +460,12 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun dismissNotification(id: String): Boolean {
+            SkyDiveNotificationListener.dismissStored(this@MainActivity, id)
+            return true
+        }
+
+        @JavascriptInterface
         fun dial(number: String): Boolean {
             return runCatching {
                 val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
