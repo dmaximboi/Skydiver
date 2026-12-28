@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { AIProviderId, KeypadLayoutSettings, SkyDiveSettings } from "../../types/skydive";
-import { DEFAULT_KEYPAD_LAYOUT } from "../../services/skydiveStore";
+import { DEFAULT_KEYPAD_LAYOUT, WALLPAPER_OPTIONS } from "../../services/skydiveStore";
 import {
   editAIKey,
   hasAIKey,
@@ -288,6 +288,25 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               checked={settings.compactShortcuts}
               onChange={(compactShortcuts) => onUpdate({ ...settings, compactShortcuts })}
             />
+            <Header>Wallpaper collection</Header>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 px-4 pb-4">
+              {WALLPAPER_OPTIONS.map((wallpaper) => (
+                <button
+                  key={wallpaper.id}
+                  type="button"
+                  onClick={() => onUpdate({ ...settings, wallpaperId: wallpaper.id })}
+                  aria-pressed={settings.wallpaperId === wallpaper.id}
+                  className={`overflow-hidden rounded-xl border text-left ${settings.wallpaperId === wallpaper.id ? "border-[#171717] ring-1 ring-[#171717]" : "border-[#E5E5E5]"}`}
+                >
+                  {wallpaper.imageUrl ? (
+                    <img src={wallpaper.imageUrl} alt="" className="h-20 w-full object-cover" />
+                  ) : (
+                    <div className="h-20 w-full flex"><div className="w-2/3 bg-[#F5F5F5]" /><div className="flex-1 bg-[#171717]" /></div>
+                  )}
+                  <span className="block px-2 py-1.5 text-[11px] font-semibold truncate">{wallpaper.name}</span>
+                </button>
+              ))}
+            </div>
           </>
         )}
 
