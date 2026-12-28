@@ -2,6 +2,8 @@ name: Build SkyDive APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
   push:
     branches: [main, overhaul/real-native-launcher-2026]
 
