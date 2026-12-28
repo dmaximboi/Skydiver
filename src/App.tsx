@@ -623,13 +623,13 @@ export default function App() {
           const contactName = String(args.contactName || "").trim();
           setCallQuery(contactName);
           setScreen("call");
-          const matches = contactsAccessGranted
+          const matches = contactsAccessGranted && settings.permissions.contacts
             ? deviceContacts.filter((contact) => contact.name.toLowerCase().includes(contactName.toLowerCase()))
             : [];
-          appendLog("call_contact", "READ_CONTACTS", contactsAccessGranted && matches.length > 0, contactName);
+          appendLog("call_contact", "READ_CONTACTS", contactsAccessGranted && settings.permissions.contacts && matches.length > 0, contactName);
           executed.push({
             name: call.name,
-            summary: contactsAccessGranted
+            summary: contactsAccessGranted && settings.permissions.contacts
               ? matches.length > 0 ? "Found a matching contact locally and opened Call. Review the number before dialling." : "No matching contact found. Call is open for manual number entry."
               : "Call is open, but contacts permission is not granted. You can grant it or enter a number manually.",
           });
@@ -2075,6 +2075,8 @@ export default function App() {
         {screen === "notes" && (
           <NotesScreen
             notes={notes}
+            microphonePermitted={settings.permissions.microphone}
+            onEnableMicrophone={() => setSettings((prev) => ({ ...prev, permissions: { ...prev.permissions, microphone: true } }))}
             onBack={() => setScreen("home")}
             onAddNote={(n) =>
               setNotes((prev) => [
@@ -2166,10 +2168,13 @@ export default function App() {
 
         {screen === "call" && (
           <CallScreen
-            contacts={deviceContacts}
-            contactsPermitted={contactsAccessGranted}
+            contacts={settings.permissions.contacts && contactsAccessGranted ? deviceContacts : []}
+            contactsPermitted={settings.permissions.contacts && contactsAccessGranted}
             initialQuery={callQuery}
-            onGrantPermission={() => { requestNativeContactsPermission(); }}
+            onGrantPermission={() => {
+              setSettings((prev) => ({ ...prev, permissions: { ...prev.permissions, contacts: true } }));
+              requestNativeContactsPermission();
+            }}
             onDial={(number) => dialNativeNumber(number)}
             onBack={() => setScreen("home")}
           />
@@ -2177,7 +2182,11 @@ export default function App() {
 
         {screen === "message" && (
           <MessageScreen
-            contacts={deviceContacts}
+            contacts={settings.permissions.contacts && contactsAccessGranted ? deviceContacts : []}
+            onRequestContacts={() => {
+              setSettings((prev) => ({ ...prev, permissions: { ...prev.permissions, contacts: true } }));
+              requestNativeContactsPermission();
+            }}
             initialRecipient={messageDraft.recipient}
             initialBody={messageDraft.body}
             onDispatch={(channel, recipient, body) => {
