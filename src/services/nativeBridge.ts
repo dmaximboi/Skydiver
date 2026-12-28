@@ -159,3 +159,36 @@ export function recordAppLaunch(appId: string): Record<string, AppUsageRecord> {
   }
   return next;
 }
+
+
+export function hasNativeContactsPermission(): boolean {
+  try { return window.NativeLauncher?.hasContactsPermission?.() ?? false; } catch { return false; }
+}
+
+export function requestNativeContactsPermission(): boolean {
+  try { return window.NativeLauncher?.requestContactsPermission?.() ?? false; } catch { return false; }
+}
+
+export function getNativeContacts(): Array<{ id: string; name: string; phone: string; role: string; lastContacted: string }> {
+  try {
+    const raw = window.NativeLauncher?.listContacts?.();
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch { return []; }
+}
+
+export function hasNativeNotificationAccess(): boolean {
+  try { return window.NativeLauncher?.hasNotificationAccess?.() ?? false; } catch { return false; }
+}
+
+export function openNativeNotificationAccessSettings(): void {
+  try { window.NativeLauncher?.openNotificationAccessSettings?.(); } catch { /* permission settings unavailable */ }
+}
+
+export function getNativeNotifications(): Array<{ id: string; app: string; title: string; body: string; time: number; unread: boolean }> {
+  try {
+    const raw = window.NativeLauncher?.listNotifications?.();
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch { return []; }
+}
