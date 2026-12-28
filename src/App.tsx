@@ -609,8 +609,8 @@ export default function App() {
           const q = String(args.query || "");
           setGalleryQuery(q);
           setScreen("gallery");
-          appendLog("search_gallery", "READ_MEDIA_IMAGES", true, q);
-          executed.push({ name: call.name, summary: `Gallery search: "${q}"` });
+          appendLog("search_gallery", "USER_SELECTED_MEDIA", true, q || "All selected images");
+          executed.push({ name: call.name, summary: "Opened Gallery. Search applies only to media the user has selected through Android's picker." });
         } else if (call.name === "draft_message") {
           const recipient = String(args.recipient || "");
           const body = String(args.body || "");
@@ -619,16 +619,19 @@ export default function App() {
           appendLog("draft_message", "LOCAL_MESSAGE_DRAFT", true, recipient || "Draft");
           executed.push({ name: call.name, summary: "Prepared a message draft. The recipient must be verified in the composer before opening the messaging app." });
         } else if (call.name === "call_contact") {
-          const contactName = String(args.contactName || "");
+          const contactName = String(args.contactName || "").trim();
           setCallQuery(contactName);
           setScreen("call");
-          appendLog(
-            "call_contact",
-            "READ_CONTACTS",
-            settings.permissions.contacts,
-            contactName
-          );
-          executed.push({ name: call.name, summary: `Opened Call for ${contactName}` });
+          const matches = contactsAccessGranted
+            ? deviceContacts.filter((contact) => contact.name.toLowerCase().includes(contactName.toLowerCase()))
+            : [];
+          appendLog("call_contact", "READ_CONTACTS", contactsAccessGranted && matches.length > 0, contactName);
+          executed.push({
+            name: call.name,
+            summary: contactsAccessGranted
+              ? matches.length > 0 ? "Found a matching contact locally and opened Call. Review the number before dialling." : "No matching contact found. Call is open for manual number entry."
+              : "Call is open, but contacts permission is not granted. You can grant it or enter a number manually.",
+          });
         } else if (call.name === "play_music") {
           const query = String(args.query || "").toLowerCase();
           const track = RECENT_MUSIC_TRACKS.find((item) => item.title.toLowerCase().includes(query));
