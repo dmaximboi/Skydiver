@@ -211,3 +211,10 @@ export function getNativeBatteryLevel(): number | null {
     return Number.isInteger(level) && level >= 0 && level <= 100 ? level : null;
   } catch { return null; }
 }
+
+export function launchInstalledApp(packageName: string): boolean {
+  try {
+    if (!packageName.trim()) return false;
+    return window.NativeLauncher?.launchPackage?.(packageName) ?? false;
+  } catch { return false; }
+}
