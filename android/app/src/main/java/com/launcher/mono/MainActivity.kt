@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Environment
 import android.os.VibrationEffect
@@ -473,6 +474,12 @@ class MainActivity : ComponentActivity() {
                 startActivity(intent)
                 true
             }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun batteryLevel(): Int {
+            val manager = getSystemService(BATTERY_SERVICE) as? BatteryManager ?: return -1
+            return manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 } ?: -1
         }
 
         @JavascriptInterface
