@@ -25,6 +25,11 @@ export interface NativeLauncherBridge {
   aiModels?: (token: string, provider: string, requestId: string) => void;
   aiRequest?: (token: string, provider: string, body: string, requestId: string) => void;
   saveFile?: (base64: string, fileName: string, mimeType: string) => boolean;
+  requestContactsPermission?: () => void;
+  listContacts?: () => string;
+  openNotificationAccessSettings?: () => void;
+  hasNotificationAccess?: () => boolean;
+  listNotifications?: () => string;
   openDefaultLauncherSettings?: () => void;
 }
 
