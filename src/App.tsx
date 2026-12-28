@@ -234,7 +234,7 @@ export default function App() {
 
   useEffect(() => {
     const refreshNotifications = () => {
-      if (!hasNativeNotificationAccess()) return;
+      if (!hasNativeNotificationAccess()) { setNotifications([]); return; }
       const nativeItems = getNativeNotifications();
       setNotifications(nativeItems.map((item) => ({
         id: item.id,
