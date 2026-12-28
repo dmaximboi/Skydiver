@@ -113,10 +113,13 @@ import { SensorToolsDrawer } from "./components/DesktopCompanionPanel";
 import { SkyDiveLandingPage } from "./components/landing/SkyDiveLandingPage";
 import { apiUrl } from "./services/apiUrl";
 import {
+  composeNativeSms,
+  dialNativeNumber,
   getNativeContacts,
   getNativeNotifications,
   hasNativeContactsPermission,
   hasNativeNotificationAccess,
+  openNativeIntent,
   requestNativeContactsPermission,
 } from "./services/nativeBridge";
 
@@ -2092,6 +2095,7 @@ export default function App() {
             contactsPermitted={contactsAccessGranted}
             initialQuery={callQuery}
             onGrantPermission={() => { requestNativeContactsPermission(); }}
+            onDial={(number) => dialNativeNumber(number)}
             onBack={() => setScreen("home")}
           />
         )}
@@ -2101,6 +2105,14 @@ export default function App() {
             contacts={deviceContacts}
             initialRecipient={messageDraft.recipient}
             initialBody={messageDraft.body}
+            onDispatch={(channel, recipient, body) => {
+              if (channel === "sms") return composeNativeSms(recipient, body);
+              if (channel === "whatsapp") {
+                const number = recipient.replace(/[^0-9]/g, "");
+                return number ? openNativeIntent("https://wa.me/" + number + "?text=" + encodeURIComponent(body)) : false;
+              }
+              return openNativeIntent("mailto:" + encodeURIComponent(recipient) + "?body=" + encodeURIComponent(body));
+            }}
             onBack={() => setScreen("home")}
           />
         )}
