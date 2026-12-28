@@ -31,6 +31,7 @@ export interface NativeLauncherBridge {
   openNotificationAccessSettings?: () => void;
   hasNotificationAccess?: () => boolean;
   listNotifications?: () => string;
+  batteryLevel?: () => number;
   openDefaultLauncherSettings?: () => void;
 }
 
@@ -202,4 +203,11 @@ export function composeNativeSms(number: string, body: string): boolean {
 }
 export function openNativeIntent(uri: string): boolean {
   try { return window.NativeLauncher?.openIntent?.(uri) ?? false; } catch { return false; }
+}
+
+export function getNativeBatteryLevel(): number | null {
+  try {
+    const level = window.NativeLauncher?.batteryLevel?.() ?? -1;
+    return Number.isInteger(level) && level >= 0 && level <= 100 ? level : null;
+  } catch { return null; }
 }
