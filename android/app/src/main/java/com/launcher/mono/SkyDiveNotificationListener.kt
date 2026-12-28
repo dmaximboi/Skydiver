@@ -41,5 +41,9 @@ class SkyDiveNotificationListener : NotificationListenerService() {
         }
         fun readStored(context: Context): String =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"
+
+        fun clearStored(context: Context) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+        }
     }
 }
