@@ -8,17 +8,20 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Environment
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.MediaStore
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.InputType
 import android.util.Base64
 import android.webkit.GeolocationPermissions
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.PermissionRequest
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -60,6 +63,28 @@ class MainActivity : ComponentActivity() {
         }
         fileCallback?.onReceiveValue(uris)
         fileCallback = null
+    }
+
+    private var pendingWebPermission: PermissionRequest? = null
+    private val webMediaPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        val request = pendingWebPermission
+        pendingWebPermission = null
+        if (request != null) {
+            val grantedResources = request.resources.filter { resource ->
+                when (resource) {
+                    PermissionRequest.RESOURCE_AUDIO_CAPTURE -> results[Manifest.permission.RECORD_AUDIO] == true
+                    PermissionRequest.RESOURCE_VIDEO_CAPTURE -> results[Manifest.permission.CAMERA] == true
+                    else -> false
+                }
+            }.toTypedArray()
+            if (grantedResources.isNotEmpty()) request.grant(grantedResources) else request.deny()
+        }
+    }
+
+    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            webView.evaluateJavascript("window.dispatchEvent(new Event('skydive-contacts-changed'))", null)
+        }
     }
 
     private var geoOrigin: String? = null
@@ -128,6 +153,36 @@ class MainActivity : ComponentActivity() {
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    runOnUiThread {
+                        val requested = request.resources.mapNotNull { resource ->
+                            when (resource) {
+                                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
+                                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Manifest.permission.CAMERA
+                                else -> null
+                            }
+                        }.distinct()
+                        if (requested.isEmpty()) {
+                            request.deny()
+                            return@runOnUiThread
+                        }
+                        val missing = requested.filter { permission ->
+                            ContextCompat.checkSelfPermission(this@MainActivity, permission) != PackageManager.PERMISSION_GRANTED
+                        }
+                        if (missing.isEmpty()) {
+                            request.grant(request.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE || it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }.toTypedArray())
+                        } else {
+                            pendingWebPermission?.deny()
+                            pendingWebPermission = request
+                            webMediaPermission.launch(missing.toTypedArray())
+                        }
+                    }
+                }
+
+                override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                    if (pendingWebPermission == request) pendingWebPermission = null
+                }
+
                 override fun onShowFileChooser(
                     view: WebView?,
                     callback: ValueCallback<Array<Uri>>,
@@ -339,6 +394,78 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun hasContactsPermission(): Boolean =
+            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+        @JavascriptInterface
+        fun requestContactsPermission(): Boolean {
+            if (hasContactsPermission()) return true
+            runOnUiThread { contactsPermission.launch(Manifest.permission.READ_CONTACTS) }
+            return false
+        }
+
+        @JavascriptInterface
+        fun listContacts(): String {
+            if (!hasContactsPermission()) return "[]"
+            val result = JSONArray()
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                null,
+                null,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE NOCASE ASC"
+            )?.use { cursor ->
+                val idIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                val nameIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val seen = HashSet<String>()
+                while (cursor.moveToNext() && result.length() < 500) {
+                    val id = cursor.getString(idIndex) ?: continue
+                    val number = cursor.getString(numberIndex)?.trim().orEmpty()
+                    val name = cursor.getString(nameIndex)?.trim().orEmpty()
+                    val unique = "$id:$number"
+                    if (name.isBlank() || number.isBlank() || !seen.add(unique)) continue
+                    result.put(JSONObject().apply {
+                        put("id", unique)
+                        put("name", name)
+                        put("phone", number)
+                        put("role", "Contact")
+                        put("lastContacted", "")
+                    })
+                }
+            }
+            return result.toString()
+        }
+
+        @JavascriptInterface
+        fun openNotificationAccessSettings() {
+            runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+
+        @JavascriptInterface
+        fun hasNotificationAccess(): Boolean = SkyDiveNotificationListener.hasAccess(this@MainActivity)
+
+        @JavascriptInterface
+        fun listNotifications(): String = SkyDiveNotificationListener.readStored(this@MainActivity)
+
+        @JavascriptInterface
+        fun clearNotifications(): Boolean {
+            SkyDiveNotificationListener.clearStored(this@MainActivity)
+            return true
+        }
+
+        @JavascriptInterface
+        fun dismissNotification(id: String): Boolean {
+            SkyDiveNotificationListener.dismissStored(this@MainActivity, id)
+            return true
+        }
+
+        @JavascriptInterface
         fun dial(number: String): Boolean {
             return runCatching {
                 val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
@@ -359,6 +486,12 @@ class MainActivity : ComponentActivity() {
                 startActivity(intent)
                 true
             }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun batteryLevel(): Int {
+            val manager = getSystemService(BATTERY_SERVICE) as? BatteryManager ?: return -1
+            return manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 } ?: -1
         }
 
         @JavascriptInterface

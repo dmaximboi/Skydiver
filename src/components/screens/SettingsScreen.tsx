@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { AIProviderId, KeypadLayoutSettings, SkyDiveSettings } from "../../types/skydive";
-import { DEFAULT_KEYPAD_LAYOUT } from "../../services/skydiveStore";
+import { DEFAULT_KEYPAD_LAYOUT, WALLPAPER_OPTIONS } from "../../services/skydiveStore";
 import {
   editAIKey,
   hasAIKey,
@@ -11,6 +11,7 @@ import {
 } from "../../services/aiService";
 import { MonoSwitch } from "../ui/MonoSwitch";
 import { BuiltInKeypad } from "../home/BuiltInKeypad";
+import { hasNativeNotificationAccess, openNativeNotificationAccessSettings } from "../../services/nativeBridge";
 
 interface SettingsScreenProps {
   settings: SkyDiveSettings;
@@ -146,8 +147,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [models, setModels] = useState<string[]>([]);
   const [modelStatus, setModelStatus] = useState("");
   const [testStatus, setTestStatus] = useState("");
+  const [notificationAccess, setNotificationAccess] = useState(() => hasNativeNotificationAccess());
 
   useEffect(() => setPage(startPage), [startPage]);
+
+  useEffect(() => {
+    if (page !== "permissions") return;
+    const refresh = () => setNotificationAccess(hasNativeNotificationAccess());
+    refresh();
+    const interval = window.setInterval(refresh, 1000);
+    return () => window.clearInterval(interval);
+  }, [page]);
 
   useEffect(() => {
     const refresh = () => setKeyVersion((v) => v + 1);
@@ -288,6 +298,25 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               checked={settings.compactShortcuts}
               onChange={(compactShortcuts) => onUpdate({ ...settings, compactShortcuts })}
             />
+            <Header>Wallpaper collection</Header>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 px-4 pb-4">
+              {WALLPAPER_OPTIONS.map((wallpaper) => (
+                <button
+                  key={wallpaper.id}
+                  type="button"
+                  onClick={() => onUpdate({ ...settings, wallpaperId: wallpaper.id })}
+                  aria-pressed={settings.wallpaperId === wallpaper.id}
+                  className={`overflow-hidden rounded-xl border text-left ${settings.wallpaperId === wallpaper.id ? "border-[#171717] ring-1 ring-[#171717]" : "border-[#E5E5E5]"}`}
+                >
+                  {wallpaper.imageUrl ? (
+                    <img src={wallpaper.imageUrl} alt="" className="h-20 w-full object-cover" />
+                  ) : (
+                    <div className="h-20 w-full flex"><div className="w-2/3 bg-[#F5F5F5]" /><div className="flex-1 bg-[#171717]" /></div>
+                  )}
+                  <span className="block px-2 py-1.5 text-[11px] font-semibold truncate">{wallpaper.name}</span>
+                </button>
+              ))}
+            </div>
           </>
         )}
 
@@ -347,22 +376,39 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </>
         )}
 
-        {page === "permissions" &&
-          (
-            [
-              ["camera", "Camera"],
-              ["microphone", "Microphone"],
-              ["contacts", "Contacts"],
-              ["location", "Location"],
-            ] as const
-          ).map(([key, label]) => (
-            <Toggle
-              key={key}
-              title={label}
-              checked={settings.permissions[key]}
-              onChange={(next) => onUpdate({ ...settings, permissions: { ...settings.permissions, [key]: next } })}
-            />
-          ))}
+        {page === "permissions" && (
+          <>
+            <div className="mx-4 mt-2 rounded-xl border border-[#E5E5E5] bg-[#F5F5F5] p-3">
+              <p className="text-[12px] font-semibold">Your data stays under your control</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-[#737373]">
+                These switches record which features you want to use. They do not grant Android permissions by themselves. Android will show its own system permission prompt when a supported feature first needs access. You can deny access at any time.
+              </p>
+            </div>
+            <div className="mx-4 my-3 rounded-xl border border-[#E5E5E5] p-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[12px] font-semibold">Notification access</p>
+                  <p className="text-[11px] text-[#737373] mt-1">{notificationAccess ? "Enabled. Recent notification content is stored locally on this device." : "Off. Enable only if you want SkyDive to show notifications from other apps."}</p>
+                </div>
+                <button type="button" onClick={openNativeNotificationAccessSettings} className="shrink-0 px-3 py-2 rounded-full bg-[#171717] text-white text-[11px] font-semibold">Open Android settings</button>
+              </div>
+            </div>
+            {([
+              ["camera", "Camera", "Used only when you open Camera and start a preview."],
+              ["microphone", "Microphone", "Used for voice capture after you start a voice feature."],
+              ["contacts", "Contacts", "Used by Call and Message after you approve Android contact access."],
+              ["location", "Location", "Used only by supported location-aware features after system approval."],
+            ] as const).map(([key, label, summary]) => (
+              <Toggle
+                key={key}
+                title={label}
+                summary={summary}
+                checked={settings.permissions[key]}
+                onChange={(next) => onUpdate({ ...settings, permissions: { ...settings.permissions, [key]: next } })}
+              />
+            ))}
+          </>
+        )}
 
         {page === "about" && (
           <>

@@ -28,9 +28,9 @@ export const AppShortcutGrid: React.FC<AppShortcutGridProps> = ({
   const pad = compact ? "p-1" : "p-1.5 sm:p-2.5";
 
   return (
-    <div className="w-full h-full min-h-0 grid grid-rows-2 gap-1.5 sm:gap-2.5">
+    <div className="w-full h-full min-h-0 grid grid-rows-2 gap-2 sm:gap-3">
       {/* Row 1: Gallery · Notes · Conversations */}
-      <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5 min-h-0">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 min-h-0">
         <button
           type="button"
           onClick={() => onNavigate("gallery")}
@@ -38,7 +38,7 @@ export const AppShortcutGrid: React.FC<AppShortcutGridProps> = ({
           className={`group h-full min-h-0 rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] ${pad} flex flex-col items-center justify-center gap-0.5 sm:gap-1 shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-all hover:border-[#171717] active:scale-[0.97]`}
         >
           <ImageIcon className="w-4 h-4 sm:w-5 sm:h-5 text-[#171717] stroke-[1.75] shrink-0" />
-          <span className="text-[10.5px] sm:text-[12px] md:text-[13px] font-semibold text-[#171717] tracking-tight whitespace-nowrap">
+          <span className="text-[11px] sm:text-[12px] md:text-[13px] font-semibold text-[#171717] tracking-tight whitespace-nowrap">
             Gallery
           </span>
         </button>
@@ -50,7 +50,7 @@ export const AppShortcutGrid: React.FC<AppShortcutGridProps> = ({
           className={`group h-full min-h-0 rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] ${pad} flex flex-col items-center justify-center gap-0.5 sm:gap-1 shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-all hover:border-[#171717] active:scale-[0.97]`}
         >
           <FileText className="w-4 h-4 sm:w-5 sm:h-5 text-[#171717] stroke-[1.75] shrink-0" />
-          <span className="text-[10.5px] sm:text-[12px] md:text-[13px] font-semibold text-[#171717] tracking-tight whitespace-nowrap">
+          <span className="text-[11px] sm:text-[12px] md:text-[13px] font-semibold text-[#171717] tracking-tight text-center leading-tight line-clamp-2 max-w-full">
             Notes
           </span>
         </button>
@@ -62,14 +62,14 @@ export const AppShortcutGrid: React.FC<AppShortcutGridProps> = ({
           className={`group h-full min-h-0 rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] ${pad} flex flex-col items-center justify-center gap-0.5 sm:gap-1 shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-all hover:border-[#171717] active:scale-[0.97]`}
         >
           <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 text-[#171717] stroke-[1.75] shrink-0" />
-          <span className="text-[10.5px] sm:text-[12px] md:text-[13px] font-semibold text-[#171717] tracking-tight whitespace-nowrap truncate max-w-full">
+          <span className="text-[10.5px] sm:text-[12px] md:text-[13px] font-semibold text-[#171717] tracking-tight text-center leading-tight line-clamp-2 max-w-full">
             Conversations
           </span>
         </button>
       </div>
 
       {/* Row 2: Tasks (1 col) + Call / Message combined card (2 cols) */}
-      <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5 min-h-0">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 min-h-0">
         <button
           type="button"
           onClick={() => onNavigate("tasks")}
@@ -90,7 +90,7 @@ export const AppShortcutGrid: React.FC<AppShortcutGridProps> = ({
             className={`flex-1 ${pad} flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-[#FFFFFF] transition-colors hover:bg-[#262626] active:bg-[#000000]`}
           >
             <Phone className="w-4 h-4 sm:w-5 sm:h-5 text-[#FFFFFF] stroke-[1.75] shrink-0" />
-            <span className="text-[10.5px] sm:text-[12px] md:text-[13px] font-semibold tracking-tight whitespace-nowrap">
+            <span className="text-[11px] sm:text-[12px] md:text-[13px] font-semibold tracking-tight text-center leading-tight line-clamp-2 max-w-full">
               Call
             </span>
           </button>

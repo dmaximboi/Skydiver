@@ -32,7 +32,6 @@ interface AwarenessPanelProps {
   onRemoveFolder: (folderId: string) => void;
   onUpdateConfig: (next: FileMonitoringConfig) => void;
   onClearMetadataIndex: () => void;
-  onSimulateNewFile: () => void;
   onEventAction: (
     event: NewFileDetectionEvent,
     action: "summarize" | "open" | "ask" | "dismiss"
@@ -48,7 +47,6 @@ export const AwarenessPanel: React.FC<AwarenessPanelProps> = ({
   onRemoveFolder,
   onUpdateConfig,
   onClearMetadataIndex,
-  onSimulateNewFile,
   onEventAction,
 }) => {
   const dirInputRef = useRef<HTMLInputElement | null>(null);
@@ -91,14 +89,6 @@ export const AwarenessPanel: React.FC<AwarenessPanelProps> = ({
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Index Local Files</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onSimulateNewFile}
-            className="px-3 py-2 rounded-xl bg-[#F5F5F5] border border-[#E5E5E5] text-[#171717] text-[12px] font-semibold hover:border-[#171717]"
-          >
-            Test New-File Alert
           </button>
 
           <input

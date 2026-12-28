@@ -1,42 +1,39 @@
 import React, { useMemo, useState } from "react";
 import {
   Activity,
+  AppWindow,
   Bell,
-  CalendarDays,
   Camera,
   CheckSquare,
   ChevronLeft,
   Code2,
   FileText,
   FolderSearch,
-  Globe,
   HardDrive,
   Image as ImageIcon,
-  Mail,
-  MapPin,
   MessageCircle,
   MessageSquare,
   Newspaper,
   Palette,
   Phone,
-  Play,
   Search,
   Settings,
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import type { GoogleShortcutId, LauncherScreen } from "../../types/skydive";
+import type { LauncherScreen } from "../../types/skydive";
 import type { PhoneIntelTab } from "../intelligence/PhoneIntelligenceScreen";
 import {
+  getInstalledDeviceApps,
   loadAppUsage,
   recordAppLaunch,
   type AppUsageRecord,
+  type NativeAppInfo,
 } from "../../services/nativeBridge";
 
 interface AllAppsPageProps {
   onGoHome: () => void;
   onNavigate: (screen: LauncherScreen) => void;
-  onOpenGoogle: (id: GoogleShortcutId) => void;
   onOpenPhoneIntelTab: (tab: PhoneIntelTab) => void;
   onOpenSensorTools: () => void;
   counts: {
@@ -49,7 +46,7 @@ interface AllAppsPageProps {
   };
 }
 
-type AppGroup = "Workspace" | "Communication" | "Google & Web" | "System & Tools";
+type AppGroup = "Workspace" | "Communication" | "System & Tools" | "Android Apps";
 type SortMode = "groups" | "az" | "mostUsed" | "recent";
 
 interface AppEntry {
@@ -64,8 +61,8 @@ interface AppEntry {
 const GROUP_ORDER: AppGroup[] = [
   "Workspace",
   "Communication",
-  "Google & Web",
   "System & Tools",
+  "Android Apps",
 ];
 
 const SORT_OPTIONS: Array<{ id: SortMode; label: string }> = [
@@ -78,12 +75,12 @@ const SORT_OPTIONS: Array<{ id: SortMode; label: string }> = [
 export const AllAppsPage: React.FC<AllAppsPageProps> = ({
   onGoHome,
   onNavigate,
-  onOpenGoogle,
   onOpenPhoneIntelTab,
   onOpenSensorTools,
   counts,
 }) => {
   const [query, setQuery] = useState("");
+  const [deviceApps] = useState<NativeAppInfo[]>(() => getInstalledDeviceApps());
   const [sortMode, setSortMode] = useState<SortMode>("groups");
   const [usage, setUsage] = useState<Record<string, AppUsageRecord>>(() =>
     loadAppUsage()
@@ -168,46 +165,7 @@ export const AllAppsPage: React.FC<AllAppsPageProps> = ({
         Icon: MessageSquare,
         onLaunch: () => launchApp("message", () => onNavigate("message")),
       },
-      {
-        id: "gmail",
-        name: "Gmail",
-        subtitle: "Inbox shortcut",
-        group: "Communication",
-        Icon: Mail,
-        onLaunch: () => launchApp("gmail", () => onOpenGoogle("gmail")),
-      },
-      {
-        id: "calendar",
-        name: "Calendar",
-        subtitle: "Schedule",
-        group: "Google & Web",
-        Icon: CalendarDays,
-        onLaunch: () => launchApp("calendar", () => onOpenGoogle("calendar")),
-      },
-      {
-        id: "location",
-        name: "Maps",
-        subtitle: "Location intent",
-        group: "Google & Web",
-        Icon: MapPin,
-        onLaunch: () => launchApp("location", () => onOpenGoogle("location")),
-      },
-      {
-        id: "playstore",
-        name: "Play Store",
-        subtitle: "Android apps",
-        group: "Google & Web",
-        Icon: Play,
-        onLaunch: () => launchApp("playstore", () => onOpenGoogle("playstore")),
-      },
-      {
-        id: "browser",
-        name: "Web Search",
-        subtitle: "Google Search",
-        group: "Google & Web",
-        Icon: Globe,
-        onLaunch: () => launchApp("browser", () => onOpenGoogle("location")),
-      },
+
       {
         id: "themeUI",
         name: "Theme & Wallpapers",
@@ -264,8 +222,20 @@ export const AllAppsPage: React.FC<AllAppsPageProps> = ({
         Icon: Activity,
         onLaunch: () => launchApp("status", onOpenSensorTools),
       },
+      ...deviceApps.map((app) => ({
+        id: `android:${app.packageName}`,
+        name: app.label,
+        subtitle: app.packageName,
+        group: "Android Apps" as const,
+        Icon: AppWindow,
+        onLaunch: () => launchApp(`android:${app.packageName}`, () => {
+          const opened = window.NativeLauncher?.launchPackage?.(app.packageName) ?? false;
+          if (!opened) window.alert(`${app.label} could not be opened. It may have been removed or disabled.`);
+        }),
+      })),
     ],
     [
+      deviceApps,
       counts.artifacts,
       counts.conversations,
       counts.indexedFiles,
@@ -273,7 +243,6 @@ export const AllAppsPage: React.FC<AllAppsPageProps> = ({
       counts.photos,
       counts.tasksPending,
       onNavigate,
-      onOpenGoogle,
       onOpenPhoneIntelTab,
       onOpenSensorTools,
     ]

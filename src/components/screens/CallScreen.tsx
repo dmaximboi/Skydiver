@@ -7,6 +7,7 @@ interface CallScreenProps {
   contactsPermitted: boolean;
   initialQuery?: string;
   onGrantPermission: () => void;
+  onDial: (number: string) => boolean;
   onBack: () => void;
 }
 
@@ -15,6 +16,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   contactsPermitted,
   initialQuery = "",
   onGrantPermission,
+  onDial,
   onBack,
 }) => {
   const [query, setQuery] = useState(initialQuery);
@@ -33,9 +35,10 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   }, [contacts, query]);
 
   const triggerDialer = (target: string, label?: string) => {
-    setDialNotice(
-      `Android Dialer Intent (ACTION_DIAL): ${label ? `${label} (${target})` : target}`
-    );
+    const opened = onDial(target);
+    setDialNotice(opened
+      ? `Opened the Android dialler for ${label ? `${label} (${target})` : target}. No call was placed.`
+      : "The Android dialler could not be opened. Check that a dialler app is installed.");
   };
 
   return (
@@ -76,7 +79,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
             <div>
               <h2 className="text-[14px] font-bold">Contacts Permission Required</h2>
               <p className="text-[12px] text-[#A3A3A3] mt-1">
-                Grant READ_CONTACTS permission to search contacts directly, or use the manual keypad below.
+                Allow SkyDive to read your contacts so you can search names and numbers. You can deny this and still use the manual keypad.
               </p>
             </div>
           </div>

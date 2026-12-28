@@ -25,6 +25,15 @@ export interface NativeLauncherBridge {
   aiModels?: (token: string, provider: string, requestId: string) => void;
   aiRequest?: (token: string, provider: string, body: string, requestId: string) => void;
   saveFile?: (base64: string, fileName: string, mimeType: string) => boolean;
+  hasContactsPermission?: () => boolean;
+  requestContactsPermission?: () => boolean;
+  listContacts?: () => string;
+  openNotificationAccessSettings?: () => void;
+  hasNotificationAccess?: () => boolean;
+  listNotifications?: () => string;
+  clearNotifications?: () => boolean;
+  dismissNotification?: (id: string) => boolean;
+  batteryLevel?: () => number;
   openDefaultLauncherSettings?: () => void;
 }
 
@@ -67,6 +76,16 @@ export const GOOGLE_APPS_CATALOG: GoogleAppEntry[] = [
   { id: "news", label: "News", packageName: "com.google.android.apps.magazines", url: "https://news.google.com" },
 ];
 
+export function getInstalledDeviceApps(): NativeAppInfo[] {
+  try {
+    const raw = window.NativeLauncher?.listInstalledApps?.();
+    const parsed = raw ? JSON.parse(raw) as NativeAppInfo[] : [];
+    return Array.isArray(parsed) ? parsed.filter((app) => app.packageName && app.label) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function getDeviceGoogleApps(): GoogleAppEntry[] {
   try {
     if (window.NativeLauncher?.listGoogleApps) {
@@ -87,7 +106,7 @@ export function getDeviceGoogleApps(): GoogleAppEntry[] {
   } catch {
     // Fall back to curated catalog when running outside APK
   }
-  return GOOGLE_APPS_CATALOG;
+  return [];
 }
 
 export function launchNativeOrWeb(packageName: string, fallbackUrl: string): boolean {
@@ -99,8 +118,11 @@ export function launchNativeOrWeb(packageName: string, fallbackUrl: string): boo
   } catch {
     // Fallback below
   }
-  if (typeof window !== "undefined" && fallbackUrl) {
+  // In the installed launcher, an unavailable package is an unavailable app.
+  // Only browser previews may use the corresponding web destination.
+  if (!isNativeAndroid() && typeof window !== "undefined" && fallbackUrl) {
     window.open(fallbackUrl, "_blank", "noopener,noreferrer");
+    return true;
   }
   return false;
 }
@@ -140,4 +162,69 @@ export function recordAppLaunch(appId: string): Record<string, AppUsageRecord> {
     // Ignore quota errors
   }
   return next;
+}
+
+
+export function hasNativeContactsPermission(): boolean {
+  try { return window.NativeLauncher?.hasContactsPermission?.() ?? false; } catch { return false; }
+}
+
+export function requestNativeContactsPermission(): boolean {
+  try { return window.NativeLauncher?.requestContactsPermission?.() ?? false; } catch { return false; }
+}
+
+export function getNativeContacts(): Array<{ id: string; name: string; phone: string; role: string; lastContacted: string }> {
+  try {
+    const raw = window.NativeLauncher?.listContacts?.();
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch { return []; }
+}
+
+export function hasNativeNotificationAccess(): boolean {
+  try { return window.NativeLauncher?.hasNotificationAccess?.() ?? false; } catch { return false; }
+}
+
+export function openNativeNotificationAccessSettings(): void {
+  try { window.NativeLauncher?.openNotificationAccessSettings?.(); } catch { /* permission settings unavailable */ }
+}
+
+export function getNativeNotifications(): Array<{ id: string; app: string; title: string; body: string; time: number; unread: boolean }> {
+  try {
+    const raw = window.NativeLauncher?.listNotifications?.();
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch { return []; }
+}
+
+export function dialNativeNumber(number: string): boolean {
+  try { return window.NativeLauncher?.dial?.(number) ?? false; } catch { return false; }
+}
+export function composeNativeSms(number: string, body: string): boolean {
+  try { return window.NativeLauncher?.composeSms?.(number, body) ?? false; } catch { return false; }
+}
+export function openNativeIntent(uri: string): boolean {
+  try { return window.NativeLauncher?.openIntent?.(uri) ?? false; } catch { return false; }
+}
+
+export function getNativeBatteryLevel(): number | null {
+  try {
+    const level = window.NativeLauncher?.batteryLevel?.() ?? -1;
+    return Number.isInteger(level) && level >= 0 && level <= 100 ? level : null;
+  } catch { return null; }
+}
+
+export function launchInstalledApp(packageName: string): boolean {
+  try {
+    if (!packageName.trim()) return false;
+    return window.NativeLauncher?.launchPackage?.(packageName) ?? false;
+  } catch { return false; }
+}
+
+export function clearNativeNotifications(): boolean {
+  try { return window.NativeLauncher?.clearNotifications?.() ?? false; } catch { return false; }
+}
+
+export function dismissNativeNotification(id: string): boolean {
+  try { return window.NativeLauncher?.dismissNotification?.(id) ?? false; } catch { return false; }
 }

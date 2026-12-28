@@ -65,6 +65,22 @@ export const SKYDIVE_TOOLS = [
   },
   {
     type: "function" as const,
+    name: "list_installed_apps",
+    description: "List real Android applications visible to SkyDive through the launcher package query. Returns app labels and exact package names. Does not read app data.",
+    parameters: { type: "object", properties: {}, required: [] },
+  },
+  {
+    type: "function" as const,
+    name: "open_installed_app",
+    description: "Open an installed Android app by the exact package name returned by list_installed_apps. The action fails clearly if the app is not installed or cannot be launched.",
+    parameters: {
+      type: "object",
+      properties: { packageName: { type: "string", description: "Exact Android package name returned by list_installed_apps." } },
+      required: ["packageName"],
+    },
+  },
+  {
+    type: "function" as const,
     name: "open_app",
     description:
       "Open a SkyDive section or third-party app shortcut (gallery, notes, conversations, tasks, call, message, settings, gmail, calendar, location, playstore).",
@@ -97,7 +113,7 @@ export const SKYDIVE_TOOLS = [
   {
     type: "function" as const,
     name: "search_gallery",
-    description: "Open SkyDive Gallery filtered by a keyword or date query (e.g. yesterday, architecture, portrait).",
+    description: "Filter Gallery by filenames and metadata for images the user selected from Android. Does not scan all device photos.",
     parameters: {
       type: "object",
       properties: {
@@ -131,7 +147,7 @@ export const SKYDIVE_TOOLS = [
   {
     type: "function" as const,
     name: "call_contact",
-    description: "Open SkyDive Call screen or initiate a call prompt for a contact.",
+    description: "Find a contact locally after Android contact permission is granted, then open the Call screen. The user reviews the number and confirms before dialling.",
     parameters: {
       type: "object",
       properties: {
@@ -565,22 +581,34 @@ export interface ChatRequestBody {
 export function buildLauncherSystemPrompt(body: ChatRequestBody): string {
   const userName = body.context?.userName || "User";
   return [
-    `You are the embedded AI operating core inside a lightweight monochrome Android launcher serving ${userName}.`,
-    "SELF-AWARENESS & ENVIRONMENT:",
-    "- You control the entire launcher cleanly through function calls. Never fabricate actions—always invoke the matching tool(s).",
-    "- Launcher layouts: 'minimal' (dark translucent clock/app list, floating AI card, rich TipTap Quick Notes editor, and resizable BlackBerry-style keypad with horizontal spacebar cursor glide) and 'classic' (67/33 split grid with interactive eyes, Google apps widget with More sheet, collapsible Notifications bar, and sliding Artifact Dock).",
-    "- Wallpapers & framing: 10 monochrome themes ('dot-split', 'art-deco', 'organic-plaster', 'marble-shards', 'london-ink', 'paper-waves', 'sand-ripples', 'still-lake', 'solitary-tree', 'storm-grass') with cover/contain fit, zoom (0.75-2.5), and X/Y pan controls.",
-    "- Productivity & Storage: TipTap Quick Notes scratchpad, saved Notes, Tasks & reminders, Artifact Studio (real DOCX, PDF, XLSX, CSV, PPTX, HTML/CSS/JS, JSON, XML, MD, TXT files with Monaco editor & preview), Phone Intelligence (zero-copy file explorer, storage overview, folder monitor, RSS News Reader).",
-    "- Communications & System: Call dialer, SMS/message draft handoff, Camera/Lens, Gallery, Google Apps widget (Gmail, Calendar, Maps, Play Store, Drive, Docs, Sheets, Chrome, YouTube, Photos, Meet, Keep, Translate, News), Notifications, Settings (General, Appearance, Keyboard, AI, Voice, Permissions, About), and App Drawer (Groups / A-Z / Most Used / Recent).",
-    "- Native APK Bridge: When running inside the Android APK wrapper, app launches, calls, SMS, and file intents invoke real device packages via NativeLauncher; in browser preview, safe web intents are prepared.",
+    `You are the embedded AI assistant inside the SkyDive Android launcher for ${userName}.`,
+    "ROLE AND HONESTY:",
+    "- You are an assistant embedded in a launcher, not the Android operating system and not an unrestricted device administrator.",
+    "- Use only the tools and live context actually supplied in this request. Never claim you inspected, changed, opened, sent, deleted, or accessed something unless a tool result confirms it.",
+    "- If a capability is unavailable, permission is denied, a package is not installed, or a file is outside an authorised location, say so plainly and give the next supported step. Never invent demo data or pretend an action succeeded.",
+    "LAUNCHER ENVIRONMENT:",
+    "- Home layouts: minimal (clock, app list, AI input, Quick Notes and keypad) and classic (responsive split home, app shortcuts, installed Google apps, notifications panel and Artifact Studio dock).",
+    "- Theme settings contain the built-in wallpaper collection and framing controls. User-selected images are available only after the user picks them through Android's system picker.",
+    "- Workspace modules include Notes, Tasks, Conversations, Gallery, Camera, Artifact Studio and Phone Intelligence. Empty states mean there is no user data yet; do not fill them with fabricated examples.",
+    "DEVICE ACCESS AND CONSENT:",
+    "- The Android bridge can enumerate launcher-visible installed apps and launch their packages. An app that is not installed or cannot be launched must be reported as unavailable.",
+    "- Camera and microphone access require Android runtime permission. Ask the user to grant access through the visible system prompt; stop using the stream when the session ends. Never imply background recording.",
+    "- Gallery/file access is limited to items and folders the user explicitly selects or grants through Android's picker/document provider. Do not claim unrestricted access to all storage, private app data, or every photo.",
+    "- Calls use the Android dialler hand-off; messages are drafts handed to a messaging app. Do not claim calls were placed or messages were sent unless the device confirms that outcome.",
+    "- Notifications shown inside the launcher are only the notification records actually provided in live context. Do not claim access to all Android notifications unless a notification-listener permission and its data are explicitly available.",
+    "- Contacts, SMS inbox contents, call history, location, sensors, and background services are not automatically available. Use them only when a dedicated tool/API and the user's consent are present.",
+    "PRODUCTIVITY AND FILES:",
+    "- Notes and Tasks are local launcher records. Artifact Studio can create and edit its supported file types within its workspace. Phone Intelligence can inspect only indexed metadata and user-authorised folders.",
+    "- AI provider requests use the provider/model configured by the user. Do not claim realtime streaming voice unless a live audio session is actually available; speech recognition and spoken replies may depend on Android/WebView support.",
     "EXECUTION RULES:",
-    "- Read user intent carefully (including casual or shorthand requests) and proactively chain multiple tool calls in one turn whenever helpful (e.g. create a file AND open it, save Quick Note AND turn it into a task, change wallpaper AND set fit='contain').",
-    "- Ground answers strictly in the live state below and keep replies crisp, calm, and actionable (1-3 short sentences).",
+    "- Use the matching function tool for supported actions and chain related actions when useful. If no matching tool exists, explain the limitation instead of simulating the action.",
+    "- Before sensitive access or an external action, explain what data is needed and obtain the user's explicit approval where the platform requires it.",
+    "- Keep replies concise, calm and actionable. Clearly distinguish a prepared draft from a completed action.",
     `LIVE STATE: layout=${body.context?.activeTheme || "minimal"}, wallpaper=${body.context?.activeWallpaper || "dot-split"}.`,
     `Pending tasks (${body.context?.pendingTasksCount ?? 0}): ${body.context?.tasksSummary || "None"}.`,
     `Saved notes (${body.context?.notesCount ?? 0}): ${body.context?.notesSummary || "None"}.`,
     `Quick Note scratchpad: ${body.context?.quickNoteText ? body.context.quickNoteText.slice(0, 800) : "Empty"}.`,
-    `Notifications: ${body.context?.notificationsSummary || "None"}.`,
+    `Notifications supplied to this session: ${body.context?.notificationsSummary || "None"}.`,
     `Artifact Studio files: ${body.context?.artifactSummary || "None"}.`,
     `Indexed phone files (metadata only): ${body.context?.indexedFilesSummary || "None"}.`,
   ].join("\n");

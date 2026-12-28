@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
-  CalendarDays,
+  AppWindow,
   Camera,
   CheckSquare,
   Code2,
@@ -9,8 +9,6 @@ import {
   FileText,
   FolderSearch,
   Image as ImageIcon,
-  Mail,
-  MapPin,
   MessageCircle,
   MessageSquare,
   Palette,
@@ -27,6 +25,8 @@ import {
   loadAppUsage,
   recordAppLaunch,
   type AppUsageRecord,
+  getInstalledDeviceApps,
+  type NativeAppInfo,
 } from "../../services/nativeBridge";
 
 export const CameraScreen: React.FC<{
@@ -34,78 +34,141 @@ export const CameraScreen: React.FC<{
   onGrant: () => void;
   onBack: () => void;
 }> = ({ permitted, onGrant, onBack }) => {
-  const [captured, setCaptured] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [status, setStatus] = useState("");
+  const [capturedImage, setCapturedImage] = useState("");
+
+  const startCamera = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setStatus("Camera access is unavailable in this browser or Android WebView.");
+      return;
+    }
+    try {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+      setCameraReady(true);
+      setStatus("Camera is live. Your preview stays on this device.");
+    } catch (error) {
+      const name = error instanceof DOMException ? error.name : "";
+      setCameraReady(false);
+      setStatus(
+        name === "NotAllowedError"
+          ? "Camera permission was denied. Allow camera access in Android app settings and try again."
+          : name === "NotFoundError"
+          ? "No compatible camera was found on this device."
+          : "The camera could not start. Close other camera apps and try again."
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (permitted) void startCamera();
+    return () => {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    };
+  }, [permitted]);
+
+  const captureFrame = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setStatus("The camera is not ready to capture yet.");
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      setStatus("Could not prepare the captured image.");
+      return;
+    }
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+    setCapturedImage(dataUrl);
+    const fileName = "skydive-photo-" + new Date().toISOString().replace(/[:.]/g, "-") + ".jpg";
+    const base64 = dataUrl.split(",")[1] || "";
+    const saved = window.NativeLauncher?.saveFile?.(base64, fileName, "image/jpeg") ?? false;
+    if (!saved) {
+      const link = document.createElement("a");
+      link.href = dataUrl;
+      link.download = fileName;
+      link.click();
+    }
+    setStatus(saved ? "Photo saved to your device Downloads." : "Photo prepared. Your browser will handle the download.");
+  };
 
   return (
     <div className="flex flex-col h-full bg-[#000000] text-[#FFFFFF]">
       <header className="flex items-center justify-between px-4 py-3 border-b border-[#262626] shrink-0">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Back"
-          className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-[#262626]"
-        >
+        <button type="button" onClick={onBack} aria-label="Back" className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-[#262626]">
           <ArrowLeft className="w-5 h-5" />
         </button>
-        <h1 className="text-[15px] font-bold">Camera &amp; Lens</h1>
+        <h1 className="text-[15px] font-bold">Camera</h1>
         <div className="w-10" />
       </header>
 
-      {!permitted ? (
-        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
-          <ShieldAlert className="w-8 h-8 text-[#FFFFFF]" />
-          <p className="text-[14px] font-bold">Camera Permission Disabled</p>
-          <p className="text-[12px] text-[#A3A3A3]">
-            Enable Camera permission in Settings &gt; Permissions to launch CameraX preview.
-          </p>
-          <button
-            type="button"
-            onClick={onGrant}
-            className="px-4 py-2 rounded-xl bg-[#FFFFFF] text-[#171717] text-[12.5px] font-semibold"
-          >
-            Allow Camera Access
-          </button>
-        </div>
-      ) : (
-        <div className="flex-1 flex flex-col justify-between p-4">
-          <div className="flex-1 rounded-3xl border border-[#262626] bg-[#171717] relative overflow-hidden flex items-center justify-center">
-            <div className="w-36 h-36 rounded-2xl border border-[#FFFFFF]/30 flex items-center justify-center">
-              <Camera className="w-8 h-8 text-[#A3A3A3]" />
+      <div className="flex-1 min-h-0 flex flex-col p-4 gap-3">
+        <div className="relative flex-1 min-h-[220px] rounded-3xl border border-[#333333] bg-[#111111] overflow-hidden flex items-center justify-center">
+          <video ref={videoRef} autoPlay muted playsInline className={cameraReady ? "w-full h-full object-cover" : "hidden"} />
+          {!cameraReady && (
+            <div className="px-6 text-center flex flex-col items-center gap-3">
+              <Camera className="w-10 h-10 text-[#A3A3A3]" />
+              <p className="text-[13px] font-semibold">Live camera preview</p>
+              <p className="text-[11px] text-[#A3A3A3]">The camera starts only after you grant permission.</p>
             </div>
-            <span className="absolute bottom-3 left-3 font-mono-tabular text-[11px] text-[#A3A3A3]">
-              CameraX Monochrome Viewfinder
-            </span>
-          </div>
-
-          <div className="pt-4 flex flex-col items-center gap-2">
-            {captured && (
-              <p className="text-[12px] text-[#E5E5E5]">
-                Frame captured to session.
-              </p>
-            )}
-            <button
-              type="button"
-              onClick={() => setCaptured(true)}
-              aria-label="Capture photo"
-              className="w-16 h-16 rounded-full border-4 border-[#FFFFFF] p-1 flex items-center justify-center active:scale-95 transition-transform"
-            >
-              <span className="w-full h-full rounded-full bg-[#FFFFFF]" />
-            </button>
-          </div>
+          )}
+          <span className="absolute bottom-3 left-3 rounded-full bg-black/60 px-3 py-1 text-[10px] text-white">
+            {cameraReady ? "LIVE · ON DEVICE" : "CAMERA OFF"}
+          </span>
         </div>
-      )}
+
+        {status && <p role="status" className="text-[11px] leading-relaxed text-[#D4D4D4]">{status}</p>}
+        {capturedImage && (
+          <div className="flex items-center gap-3 rounded-xl border border-[#333333] p-2">
+            <img src={capturedImage} alt="Latest captured frame" className="w-14 h-14 rounded-lg object-cover" />
+            <span className="text-[11px] text-[#D4D4D4]">Latest capture</span>
+          </div>
+        )}
+        <div className="flex items-center justify-center gap-3">
+          {!cameraReady ? (
+            <button type="button" onClick={() => { if (!permitted) onGrant(); else void startCamera(); }} className="px-5 py-3 rounded-full bg-white text-black text-[13px] font-semibold">
+              Allow and start camera
+            </button>
+          ) : (
+            <>
+              <button type="button" onClick={captureFrame} className="w-16 h-16 rounded-full border-4 border-white p-1 flex items-center justify-center active:scale-95">
+                <span className="w-full h-full rounded-full bg-white" />
+              </button>
+              <button type="button" onClick={() => { streamRef.current?.getTracks().forEach((track) => track.stop()); streamRef.current = null; setCameraReady(false); }} className="px-4 py-2.5 rounded-full border border-[#555555] text-[12px]">
+                Turn off
+              </button>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 };
 
-type DrawerGroup = "Workspace" | "Communication" | "Google & Web" | "System & Tools";
+type DrawerGroup = "Workspace" | "Communication" | "System & Tools" | "Android Apps";
 type DrawerSortMode = "groups" | "az" | "mostUsed" | "recent";
 
 const DRAWER_GROUP_ORDER: DrawerGroup[] = [
   "Workspace",
   "Communication",
-  "Google & Web",
   "System & Tools",
+  "Android Apps",
 ];
 
 const SORT_TABS: Array<{ id: DrawerSortMode; label: string }> = [
@@ -117,10 +180,10 @@ const SORT_TABS: Array<{ id: DrawerSortMode; label: string }> = [
 
 export const AppDrawerScreen: React.FC<{
   onNavigate: (screen: LauncherScreen) => void;
-  onOpenGoogle: (id: GoogleShortcutId) => void;
   onBack: () => void;
-}> = ({ onNavigate, onOpenGoogle, onBack }) => {
+}> = ({ onNavigate, onBack }) => {
   const [query, setQuery] = useState("");
+  const [deviceApps] = useState<NativeAppInfo[]>(() => getInstalledDeviceApps());
   const [sortMode, setSortMode] = useState<DrawerSortMode>("groups");
   const [usage, setUsage] = useState<Record<string, AppUsageRecord>>(() =>
     loadAppUsage()
@@ -149,14 +212,21 @@ export const AppDrawerScreen: React.FC<{
       { id: "conversations", name: "Conversations", subtitle: "AI threads", group: "Communication", Icon: MessageCircle, action: () => launch("conversations", () => onNavigate("conversations")) },
       { id: "call", name: "Call", subtitle: "Dialer & contacts", group: "Communication", Icon: Phone, action: () => launch("call", () => onNavigate("call")) },
       { id: "message", name: "Message", subtitle: "SMS & drafts", group: "Communication", Icon: MessageSquare, action: () => launch("message", () => onNavigate("message")) },
-      { id: "gmail", name: "Gmail", subtitle: "Inbox shortcut", group: "Communication", Icon: Mail, action: () => launch("gmail", () => onOpenGoogle("gmail")) },
-      { id: "calendar", name: "Calendar", subtitle: "Schedule", group: "Google & Web", Icon: CalendarDays, action: () => launch("calendar", () => onOpenGoogle("calendar")) },
-      { id: "location", name: "Maps", subtitle: "Location intent", group: "Google & Web", Icon: MapPin, action: () => launch("location", () => onOpenGoogle("location")) },
-      { id: "playstore", name: "Play Store", subtitle: "Android apps", group: "Google & Web", Icon: Play, action: () => launch("playstore", () => onOpenGoogle("playstore")) },
+      ...deviceApps.map((app) => ({
+        id: "android:" + app.packageName,
+        name: app.label,
+        subtitle: app.packageName,
+        group: "Android Apps" as const,
+        Icon: AppWindow,
+        action: () => launch("android:" + app.packageName, () => {
+          const opened = window.NativeLauncher?.launchPackage?.(app.packageName) ?? false;
+          if (!opened) window.alert(app.label + " could not be opened. It may have been removed or disabled.");
+        }),
+      })),
       { id: "themeUI", name: "Theme & Wallpapers", subtitle: "Layout & framing", group: "System & Tools", Icon: Palette, action: () => launch("themeUI", () => onNavigate("themeUI")) },
       { id: "settings", name: "Settings", subtitle: "System, keyboard & AI", group: "System & Tools", Icon: Settings, action: () => launch("settings", () => onNavigate("settings")) },
     ],
-    [onNavigate, onOpenGoogle]
+    [deviceApps, onNavigate]
   );
 
   const filtered = useMemo(() => {

@@ -78,9 +78,11 @@ export function startSpeechCapture(callbacks: {
 
 export function speakSkyDiveResponse(
   text: string,
-  options: { enabled: boolean; rate?: number; volume?: number }
+  options: { enabled: boolean; rate?: number; volume?: number },
+  onEnd?: () => void
 ): void {
   if (!options.enabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
+    onEnd?.();
     return;
   }
   try {
@@ -89,6 +91,8 @@ export function speakSkyDiveResponse(
     utterance.rate = options.rate ?? 1.0;
     utterance.volume = options.volume ?? 0.9;
     utterance.pitch = 1.0;
+    utterance.onend = () => onEnd?.();
+    utterance.onerror = () => onEnd?.();
     window.speechSynthesis.speak(utterance);
   } catch {
     // Ignore speech synthesis failures

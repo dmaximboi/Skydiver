@@ -12,6 +12,7 @@ import type {
   WeatherData,
 } from "../../types/skydive";
 import { WALLPAPER_OPTIONS } from "../../services/skydiveStore";
+import { launchNativeOrWeb } from "../../services/nativeBridge";
 import { WallpaperBackground } from "./DotPatterns";
 import { GreetingWidget } from "./GreetingWidget";
 import { DotMatrixClock } from "./DotMatrixClock";

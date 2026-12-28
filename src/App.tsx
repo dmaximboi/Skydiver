@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Battery,
-  Wifi,
-  Signal,
   ChevronLeft,
   Circle,
   MapPin,
@@ -25,6 +23,7 @@ import type {
   PlannedToolCall,
   SkyDiveArtifact,
   SkyDiveConversation,
+  SkyDiveContact,
   SkyDiveNote,
   SkyDiveNotificationItem,
   SkyDiveSettings,
@@ -34,7 +33,6 @@ import type {
   WeatherData,
 } from "./types/skydive";
 import {
-  CONTACTS_LIST,
   DEFAULT_KEYPAD_LAYOUT,
   DEFAULT_SETTINGS,
   DEFAULT_WALLPAPER_FRAMING,
@@ -52,6 +50,7 @@ import { sendSkyDivePrompt } from "./services/aiService";
 import {
   speakSkyDiveResponse,
   startSpeechCapture,
+  stopSpeaking,
   type SpeechRecognitionHandle,
 } from "./services/speechManager";
 import {
@@ -113,6 +112,21 @@ import {
 import { SensorToolsDrawer } from "./components/DesktopCompanionPanel";
 import { SkyDiveLandingPage } from "./components/landing/SkyDiveLandingPage";
 import { apiUrl } from "./services/apiUrl";
+import {
+  clearNativeNotifications,
+  composeNativeSms,
+  dismissNativeNotification,
+  dialNativeNumber,
+  getInstalledDeviceApps,
+  getNativeBatteryLevel,
+  getNativeContacts,
+  getNativeNotifications,
+  hasNativeContactsPermission,
+  hasNativeNotificationAccess,
+  launchInstalledApp,
+  openNativeIntent,
+  requestNativeContactsPermission,
+} from "./services/nativeBridge";
 
 function formatShortTime(d = new Date()): string {
   return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -130,6 +144,8 @@ export default function App() {
       : { width: 390, height: 844 }
   );
   const [screen, setScreen] = useState<LauncherScreen>("home");
+  const [batteryLevel, setBatteryLevel] = useState<number | null>(() => getNativeBatteryLevel());
+  const [showStartup, setShowStartup] = useState(true);
   const [settingsInitialTab, setSettingsInitialTab] = useState<string>("general");
   const [homePage, setHomePage] = useState<HomePageId>("home");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -141,6 +157,18 @@ export default function App() {
     if (isNativeApk || params.get("view") === "launcher") return false;
     return true;
   });
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setShowStartup(false), 2200);
+    return () => window.clearTimeout(timeout);
+  }, []);
+
+  useEffect(() => {
+    const refreshBattery = () => setBatteryLevel(getNativeBatteryLevel());
+    refreshBattery();
+    const interval = window.setInterval(refreshBattery, 30000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   const isLandscape = viewport.width > viewport.height && viewport.width >= 520;
   const isShortLandscape = isLandscape && viewport.height < 560;
@@ -191,6 +219,36 @@ export default function App() {
   const [notifications, setNotifications] = useState<SkyDiveNotificationItem[]>(() =>
     loadFromStorage("notifications", INITIAL_NOTIFICATIONS)
   );
+  const [deviceContacts, setDeviceContacts] = useState<SkyDiveContact[]>(() => getNativeContacts());
+  const [contactsAccessGranted, setContactsAccessGranted] = useState(() => hasNativeContactsPermission());
+
+  useEffect(() => {
+    const refreshContacts = () => {
+      setContactsAccessGranted(hasNativeContactsPermission());
+      setDeviceContacts(getNativeContacts());
+    };
+    window.addEventListener("skydive-contacts-changed", refreshContacts);
+    refreshContacts();
+    return () => window.removeEventListener("skydive-contacts-changed", refreshContacts);
+  }, []);
+
+  useEffect(() => {
+    const refreshNotifications = () => {
+      if (!hasNativeNotificationAccess()) { setNotifications([]); return; }
+      const nativeItems = getNativeNotifications();
+      setNotifications(nativeItems.map((item) => ({
+        id: item.id,
+        app: item.app,
+        title: item.title || item.app,
+        body: item.body,
+        time: new Date(item.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+        unread: item.unread,
+      })));
+    };
+    refreshNotifications();
+    const interval = window.setInterval(refreshNotifications, 5000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   const [activeConvId, setActiveConvId] = useState<string>(
     () => conversations[0]?.id || "conv-1"
@@ -226,6 +284,10 @@ export default function App() {
   const [isAiBusy, setIsAiBusy] = useState(false);
   const [isAiListening, setIsAiListening] = useState(false);
   const aiMicRef = useRef<SpeechRecognitionHandle | null>(null);
+  const voiceTranscriptRef = useRef("");
+  const autoVoiceResponseRef = useRef(false);
+  const liveVoiceActiveRef = useRef(false);
+  const startLiveVoiceRef = useRef<() => void>(() => undefined);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearchListening, setIsSearchListening] = useState(false);
@@ -541,53 +603,70 @@ export default function App() {
                 : null
             );
             setScreen("camera");
-            appendLog("open_camera", "CAMERA", true, "Launched CameraX preview");
-            executed.push({ name: call.name, summary: "Opened Camera" });
+            appendLog("open_camera", "CAMERA", true, "Opened SkyDive camera screen; Android may still request runtime permission");
+            executed.push({ name: call.name, summary: "Opened Camera. The device permission prompt and live preview determine whether capture is available." });
           }
         } else if (call.name === "search_gallery") {
           const q = String(args.query || "");
           setGalleryQuery(q);
           setScreen("gallery");
-          appendLog("search_gallery", "READ_MEDIA_IMAGES", true, q);
-          executed.push({ name: call.name, summary: `Gallery search: "${q}"` });
+          appendLog("search_gallery", "USER_SELECTED_MEDIA", true, q || "All selected images");
+          executed.push({ name: call.name, summary: "Opened Gallery. Search applies only to media the user has selected through Android's picker." });
         } else if (call.name === "draft_message") {
           const recipient = String(args.recipient || "");
           const body = String(args.body || "");
           setMessageDraft({ recipient, body });
           setScreen("message");
-          appendLog("draft_message", "CONTACTS", true, recipient || "Draft");
-          executed.push({ name: call.name, summary: "Drafted message in Message" });
+          appendLog("draft_message", "LOCAL_MESSAGE_DRAFT", true, recipient || "Draft");
+          executed.push({ name: call.name, summary: "Prepared a message draft. The recipient must be verified in the composer before opening the messaging app." });
         } else if (call.name === "call_contact") {
-          const contactName = String(args.contactName || "");
+          const contactName = String(args.contactName || "").trim();
           setCallQuery(contactName);
           setScreen("call");
-          appendLog(
-            "call_contact",
-            "READ_CONTACTS",
-            settings.permissions.contacts,
-            contactName
-          );
-          executed.push({ name: call.name, summary: `Opened Call for ${contactName}` });
+          const matches = contactsAccessGranted && settings.permissions.contacts
+            ? deviceContacts.filter((contact) => contact.name.toLowerCase().includes(contactName.toLowerCase()))
+            : [];
+          appendLog("call_contact", "READ_CONTACTS", contactsAccessGranted && settings.permissions.contacts && matches.length > 0, contactName);
+          executed.push({
+            name: call.name,
+            summary: contactsAccessGranted && settings.permissions.contacts
+              ? matches.length > 0 ? "Found a matching contact locally and opened Call. Review the number before dialling." : "No matching contact found. Call is open for manual number entry."
+              : "Call is open, but contacts permission is not granted. You can grant it or enter a number manually.",
+          });
         } else if (call.name === "play_music") {
           const query = String(args.query || "").toLowerCase();
-          const track =
-            RECENT_MUSIC_TRACKS.find((t) =>
-              t.title.toLowerCase().includes(query)
-            ) || RECENT_MUSIC_TRACKS[0];
-          setLiveTask((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  status: "Running",
-                  description: `Playing "${track.title}"...`,
-                  progress,
-                }
-              : null
-          );
-          setActiveTrack(track);
-          setIsPlayingMusic(true);
-          appendLog("play_music", "MEDIA_CONTROL", true, track.title);
-          executed.push({ name: call.name, summary: `Playing: ${track.title}` });
+          const track = RECENT_MUSIC_TRACKS.find((item) => item.title.toLowerCase().includes(query));
+          if (!track) {
+            appendLog("play_music", "MEDIA_CONTROL", false, "No user music tracks are available");
+            executed.push({ name: call.name, summary: "No music tracks are available in SkyDive yet. Add a track from a supported music source first." });
+          } else {
+            setLiveTask((prev) => prev
+              ? { ...prev, status: "Running", description: "Opening " + track.title + "...", progress }
+              : null);
+            setActiveTrack(track);
+            setIsPlayingMusic(true);
+            appendLog("play_music", "MEDIA_CONTROL", true, track.title);
+            executed.push({ name: call.name, summary: "Selected " + track.title + "." });
+          }
+        } else if (call.name === "list_installed_apps") {
+          const installed = getInstalledDeviceApps();
+          const summary = installed.length
+            ? installed.map((app) => app.label + " (" + app.packageName + ")").join(", ")
+            : "No launcher-visible Android apps were returned. This may be a browser preview or package visibility is restricted.";
+          appendLog("list_installed_apps", "PACKAGE_QUERY", true, installed.length + " launcher-visible apps");
+          executed.push({ name: call.name, summary });
+        } else if (call.name === "open_installed_app") {
+          const packageName = String(args.packageName || "").trim();
+          const installed = getInstalledDeviceApps();
+          const app = installed.find((item) => item.packageName === packageName);
+          const opened = Boolean(app && launchInstalledApp(packageName));
+          appendLog("open_installed_app", "PACKAGE_INTENT", opened, packageName || "missing package");
+          executed.push({
+            name: call.name,
+            summary: opened
+              ? "Opened " + app!.label + "."
+              : "Could not open that app. It is not in the installed-app list or Android refused the launch.",
+          });
         } else if (call.name === "open_app") {
           const target = String(args.target || "").toLowerCase();
           if (
@@ -597,6 +676,8 @@ export default function App() {
             target === "playstore"
           ) {
             setGoogleSheet(target as GoogleShortcutId);
+            appendLog("open_app", "PACKAGE_INTENT", false, target + " awaiting user confirmation");
+            executed.push({ name: call.name, summary: "Prepared " + target + " launch. Confirm it in the launcher dialog." });
           } else if (
             target === "gallery" ||
             target === "notes" ||
@@ -607,10 +688,12 @@ export default function App() {
             target === "settings"
           ) {
             setScreen(target as LauncherScreen);
-          }
-          appendLog("open_app", "PACKAGE_INTENT", true, target);
-          executed.push({ name: call.name, summary: `Opened ${target}` });
-        } else if (call.name === "search_web") {
+            appendLog("open_app", "INTERNAL_NAVIGATION", true, target);
+            executed.push({ name: call.name, summary: "Opened SkyDive " + target + "." });
+          } else {
+            appendLog("open_app", "INTERNAL_NAVIGATION", false, target || "missing target");
+            executed.push({ name: call.name, summary: "Unsupported or unavailable app target: " + (target || "empty target") + "." });
+          }        } else if (call.name === "search_web") {
           const q = String(args.query || "");
           setSearchQuery(q);
           setSubmittedSearch(q);
@@ -1053,9 +1136,10 @@ export default function App() {
             executed.push({ name: call.name, summary: `Opened ${target}` });
           }
         } else if (call.name === "clear_notifications") {
+          const nativeCleared = clearNativeNotifications();
           setNotifications([]);
-          appendLog("clear_notifications", "NOTIFICATION_LISTENER", true, "Cleared");
-          executed.push({ name: call.name, summary: "Cleared all notifications" });
+          appendLog("clear_notifications", "LOCAL_NOTIFICATION_HISTORY", true, nativeCleared ? "Native history cleared" : "Launcher list cleared");
+          executed.push({ name: call.name, summary: "Cleared SkyDive's stored notification list. This does not dismiss notifications inside their source apps." });
         } else if (call.name === "toggle_setting") {
           const key = String(args.key || "");
           const val = String(args.value || "");
@@ -1096,7 +1180,7 @@ export default function App() {
   );
 
   const handleRunPrompt = useCallback(
-    async (rawText: string, targetConvId?: string) => {
+    async (rawText: string, targetConvId?: string, voiceResponse = false) => {
       const text = rawText.trim();
       if (!text || isAiBusy) return;
 
@@ -1269,9 +1353,13 @@ export default function App() {
         }, 1100);
 
         speakSkyDiveResponse(replyText, {
-          enabled: settings.voiceEnabled,
+          enabled: settings.voiceEnabled || voiceResponse,
           rate: settings.voiceRate,
           volume: settings.voiceVolume,
+        }, () => {
+          if (voiceResponse && liveVoiceActiveRef.current) {
+            startLiveVoiceRef.current();
+          }
         });
       } catch (err) {
         const errorMsg =
@@ -1506,26 +1594,6 @@ export default function App() {
     registerIncomingFiles(res.files);
   };
 
-  const handleSimulateNewFile = () => {
-    const demoId = `sim-${Date.now()}`;
-    const demoFile: IndexedFileMetadata = {
-      id: demoId,
-      name: `Project_Report_${new Date().getMinutes()}.md`,
-      extension: "md",
-      mimeType: "text/markdown",
-      sizeBytes: 18_420,
-      createdAt: `Today, ${formatShortTime()}`,
-      updatedAt: `Today, ${formatShortTime()}`,
-      uri: `content://downloads/Project_Report_${new Date().getMinutes()}.md`,
-      sourceFolder: "Downloads",
-      category: "downloads",
-      origin: "indexed",
-      summaryText:
-        "Simulated download metadata item. Upload or grant a real device folder to summarize live PDF, DOCX, XLSX, or PPTX documents without duplication.",
-    };
-    registerIncomingFiles([demoFile]);
-  };
-
   const handleHomeAiSubmit = () => {
     const prompt = aiInput.trim();
     if (!prompt) return;
@@ -1533,31 +1601,19 @@ export default function App() {
     handleRunPrompt(prompt);
   };
 
-  const toggleAiMic = () => {
-    if (isAiListening) {
-      aiMicRef.current?.stop();
-      setIsAiListening(false);
-      setEyeState("idle");
-      return;
-    }
-    if (!settings.permissions.microphone) {
-      setLiveTask({
-        id: `perm-${Date.now()}`,
-        title: "Microphone Permission",
-        description: "Microphone access is currently disabled.",
-        status: "Waiting for permission",
-        error: "Enable Microphone in Settings > Permissions.",
-        progress: 40,
-        startTime: formatShortTime(),
-        steps: [],
-      });
-      return;
-    }
+  const beginLiveVoiceTurn = useCallback(() => {
+    voiceTranscriptRef.current = "";
+    autoVoiceResponseRef.current = true;
     setIsAiListening(true);
     setEyeState("listening");
     aiMicRef.current = startSpeechCapture({
-      onTranscript: (text) => setAiInput(text),
+      onTranscript: (text) => {
+        voiceTranscriptRef.current = text;
+        setAiInput(text);
+      },
       onError: (msg) => {
+        autoVoiceResponseRef.current = false;
+        liveVoiceActiveRef.current = false;
         setLiveTask({
           id: `mic-${Date.now()}`,
           title: "Voice Input",
@@ -1572,8 +1628,46 @@ export default function App() {
       onEnd: () => {
         setIsAiListening(false);
         setEyeState((curr) => (curr === "listening" ? "idle" : curr));
+        const transcript = voiceTranscriptRef.current.trim();
+        const shouldSend = autoVoiceResponseRef.current;
+        autoVoiceResponseRef.current = false;
+        if (shouldSend && transcript) {
+          setAiInput("");
+          handleRunPrompt(transcript, undefined, true);
+        } else {
+          liveVoiceActiveRef.current = false;
+        }
       },
     });
+  }, [handleRunPrompt]);
+
+  startLiveVoiceRef.current = beginLiveVoiceTurn;
+
+  const toggleAiMic = () => {
+    if (liveVoiceActiveRef.current) {
+      liveVoiceActiveRef.current = false;
+      autoVoiceResponseRef.current = false;
+      aiMicRef.current?.stop();
+      stopSpeaking();
+      setIsAiListening(false);
+      setEyeState("idle");
+      return;
+    }
+    if (!settings.permissions.microphone) {
+      setLiveTask({
+        id: `perm-${Date.now()}`,
+        title: "Microphone Permission",
+        description: "Microphone access is currently disabled.",
+        status: "Waiting for permission",
+        error: "Enable Microphone in Settings > Privacy, then start voice again.",
+        progress: 40,
+        startTime: formatShortTime(),
+        steps: [],
+      });
+      return;
+    }
+    liveVoiceActiveRef.current = true;
+    beginLiveVoiceTurn();
   };
 
   const toggleSearchMic = () => {
@@ -1694,9 +1788,7 @@ export default function App() {
             isSplitHome || isDarkStatus ? "text-[#FFFFFF]" : "text-[#171717]"
           }`}
         >
-          <Signal className="w-3.5 h-3.5" />
-          <Wifi className="w-3.5 h-3.5" />
-          <span className="font-mono-tabular text-[10.5px]">92%</span>
+          {batteryLevel !== null && <span className="font-mono-tabular text-[10.5px]">{batteryLevel}%</span>}
           <Battery className="w-4 h-4" />
         </div>
       </div>
@@ -1738,7 +1830,6 @@ export default function App() {
             <AllAppsPage
               onGoHome={() => setHomePage("home")}
               onNavigate={handleNavigate}
-              onOpenGoogle={(id) => setGoogleSheet(id)}
               onOpenPhoneIntelTab={(tab) => {
                 setPhoneIntelTab(tab);
                 setScreen("phoneIntelligence");
@@ -1760,10 +1851,14 @@ export default function App() {
               weather={weather}
               onOpenWeatherModal={() => setWeatherModalOpen(true)}
               notifications={notifications}
-              onDismissNotification={(id) =>
-                setNotifications((prev) => prev.filter((n) => n.id !== id))
-              }
-              onClearNotifications={() => setNotifications([])}
+              onDismissNotification={(id) => {
+                dismissNativeNotification(id);
+                setNotifications((prev) => prev.filter((n) => n.id !== id));
+              }}
+              onClearNotifications={() => {
+                clearNativeNotifications();
+                setNotifications([]);
+              }}
               onSelectNotification={(item) => {
                 if (item.actionType === "new-file") {
                   setPhoneIntelTab("awareness");
@@ -1951,8 +2046,7 @@ export default function App() {
               <AllAppsPage
                 onGoHome={() => setHomePage("home")}
                 onNavigate={handleNavigate}
-                onOpenGoogle={(id) => setGoogleSheet(id)}
-                onOpenPhoneIntelTab={(tab) => {
+                                onOpenPhoneIntelTab={(tab) => {
                   setPhoneIntelTab(tab);
                   setScreen("phoneIntelligence");
                 }}
@@ -1981,6 +2075,8 @@ export default function App() {
         {screen === "notes" && (
           <NotesScreen
             notes={notes}
+            microphonePermitted={settings.permissions.microphone}
+            onEnableMicrophone={() => setSettings((prev) => ({ ...prev, permissions: { ...prev.permissions, microphone: true } }))}
             onBack={() => setScreen("home")}
             onAddNote={(n) =>
               setNotes((prev) => [
@@ -2072,24 +2168,35 @@ export default function App() {
 
         {screen === "call" && (
           <CallScreen
-            contacts={CONTACTS_LIST}
-            contactsPermitted={settings.permissions.contacts}
+            contacts={settings.permissions.contacts && contactsAccessGranted ? deviceContacts : []}
+            contactsPermitted={settings.permissions.contacts && contactsAccessGranted}
             initialQuery={callQuery}
-            onGrantPermission={() =>
-              setSettings((prev) => ({
-                ...prev,
-                permissions: { ...prev.permissions, contacts: true },
-              }))
-            }
+            onGrantPermission={() => {
+              setSettings((prev) => ({ ...prev, permissions: { ...prev.permissions, contacts: true } }));
+              requestNativeContactsPermission();
+            }}
+            onDial={(number) => dialNativeNumber(number)}
             onBack={() => setScreen("home")}
           />
         )}
 
         {screen === "message" && (
           <MessageScreen
-            contacts={CONTACTS_LIST}
+            contacts={settings.permissions.contacts && contactsAccessGranted ? deviceContacts : []}
+            onRequestContacts={() => {
+              setSettings((prev) => ({ ...prev, permissions: { ...prev.permissions, contacts: true } }));
+              requestNativeContactsPermission();
+            }}
             initialRecipient={messageDraft.recipient}
             initialBody={messageDraft.body}
+            onDispatch={(channel, recipient, body) => {
+              if (channel === "sms") return composeNativeSms(recipient, body);
+              if (channel === "whatsapp") {
+                const number = recipient.replace(/[^0-9]/g, "");
+                return number ? openNativeIntent("https://wa.me/" + number + "?text=" + encodeURIComponent(body)) : false;
+              }
+              return openNativeIntent("mailto:" + encodeURIComponent(recipient) + "?body=" + encodeURIComponent(body));
+            }}
             onBack={() => setScreen("home")}
           />
         )}
@@ -2119,7 +2226,6 @@ export default function App() {
         {screen === "appDrawer" && (
           <AppDrawerScreen
             onNavigate={handleNavigate}
-            onOpenGoogle={(id) => setGoogleSheet(id)}
             onBack={() => setScreen("home")}
           />
         )}
@@ -2174,7 +2280,6 @@ export default function App() {
               setNewFileEvents([]);
               setArtifactHistory([]);
             }}
-            onSimulateNewFile={handleSimulateNewFile}
             onEventAction={(ev, action) => {
               if (action === "dismiss") {
                 setNewFileEvents((prev) =>
@@ -2379,6 +2484,37 @@ export default function App() {
           >
             Apps
           </button>
+        </div>
+      )}
+      {showStartup && (
+        <div className="fixed inset-0 z-[100] bg-[#090909] text-white flex flex-col items-center justify-center px-6 py-10 animate-in fade-in duration-300">
+          <div className="w-16 h-16 rounded-[22px] border border-white/20 bg-white text-black flex items-center justify-center text-[30px] font-black shadow-2xl">S</div>
+          <h1 className="mt-5 text-[25px] font-semibold tracking-[0.18em]">SKYDIVE</h1>
+          <p className="mt-2 text-[11px] text-white/55 tracking-[0.2em] uppercase">Your phone. One intelligent space.</p>
+          <div className="grid grid-cols-2 gap-3 w-full max-w-[340px] mt-10">
+            <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-3">
+              <div className="h-16 rounded-xl bg-gradient-to-br from-white/25 to-white/5 p-2 flex flex-col justify-between"><span className="text-[8px]">Good afternoon</span><span className="text-[17px] font-semibold">12:28</span></div>
+              <p className="mt-2 text-[11px] font-semibold">Home launcher</p>
+              <p className="text-[9px] text-white/45">Your apps and quick actions</p>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-3">
+              <div className="h-16 rounded-xl bg-white/10 p-2 grid grid-cols-2 gap-1"><span className="rounded bg-white/20"/><span className="rounded bg-white/10"/><span className="rounded bg-white/10"/><span className="rounded bg-white/20"/></div>
+              <p className="mt-2 text-[11px] font-semibold">Gallery</p>
+              <p className="text-[9px] text-white/45">Your selected media</p>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-3">
+              <div className="h-16 rounded-xl bg-white/10 p-2 flex flex-col gap-1"><span className="h-2 w-2/3 rounded bg-white/40"/><span className="h-2 w-full rounded bg-white/15"/><span className="h-2 w-4/5 rounded bg-white/15"/></div>
+              <p className="mt-2 text-[11px] font-semibold">Artifact Studio</p>
+              <p className="text-[9px] text-white/45">Create and manage files</p>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-3">
+              <div className="h-16 rounded-xl bg-white/10 p-2 flex items-center justify-center"><span className="w-9 h-9 rounded-full border border-white/50 flex items-center justify-center text-lg">◉</span></div>
+              <p className="mt-2 text-[11px] font-semibold">AI voice</p>
+              <p className="text-[9px] text-white/45">Speak, listen and respond</p>
+            </div>
+          </div>
+          <div className="mt-10 w-36 h-1 rounded-full bg-white/15 overflow-hidden"><div className="h-full w-1/2 rounded-full bg-white animate-pulse"/></div>
+          <p className="mt-3 text-[10px] text-white/40">Preparing your launcher…</p>
         </div>
       )}
     </div>

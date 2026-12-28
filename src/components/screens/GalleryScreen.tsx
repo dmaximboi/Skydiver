@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from "react";
-import { ArrowLeft, Check, Search, Share2, X } from "lucide-react";
+import React, { useMemo, useRef, useState } from "react";
+import { ArrowLeft, Check, Search, Share2, Upload, X } from "lucide-react";
 import type { SkyDivePhoto } from "../../types/skydive";
 
 interface GalleryScreenProps {
@@ -14,19 +14,35 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
   onBack,
 }) => {
   const [query, setQuery] = useState(initialQuery);
+  const [galleryPhotos, setGalleryPhotos] = useState<SkyDivePhoto[]>(photos);
+  const pickerRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<SkyDivePhoto | null>(null);
+
+  const importPhotos = (files: FileList | null) => {
+    if (!files?.length) return;
+    const imported = Array.from(files).filter((file) => file.type.startsWith("image/")).map((file, index) => ({
+      id: "local-" + Date.now() + "-" + index,
+      title: file.name,
+      dateLabel: new Date(file.lastModified).toLocaleString(),
+      category: file.type.split("/")[1]?.toUpperCase() || "Image",
+      resolution: "Device image",
+      cameraMeta: (file.size / 1024 / 1024).toFixed(2) + " MB",
+      dataUrl: URL.createObjectURL(file),
+    }));
+    setGalleryPhotos((current) => [...imported, ...current]);
+  };
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return photos;
-    return photos.filter(
+    if (!q) return galleryPhotos;
+    return galleryPhotos.filter(
       (p) =>
         p.title.toLowerCase().includes(q) ||
         p.dateLabel.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q)
     );
-  }, [photos, query]);
+  }, [galleryPhotos, query]);
 
   const handleShare = async (photo: SkyDivePhoto) => {
     if (navigator.share) {
@@ -62,7 +78,12 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
             {filtered.length} photos
           </p>
         </div>
-        <div className="w-10" />
+        <div className="flex items-center">
+          <input ref={pickerRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => importPhotos(event.target.files)} />
+          <button type="button" onClick={() => pickerRef.current?.click()} aria-label="Choose photos from device" className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-[#F5F5F5]">
+            <Upload className="w-4 h-4" />
+          </button>
+        </div>
       </header>
 
       <div className="p-4 pb-2 shrink-0">
@@ -135,8 +156,10 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
       ) : (
         <div className="flex-1 overflow-y-auto px-4 pb-6 skydive-scroll">
           {filtered.length === 0 ? (
-            <div className="rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] p-6 text-center text-[13px] text-[#A3A3A3]">
-              No matching photos found.
+            <div className="rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] p-6 text-center space-y-2">
+              <p className="text-[13px] font-semibold text-[#262626]">{query ? "No matching photos found." : "Your gallery is empty."}</p>
+              <p className="text-[11px] text-[#737373]">Choose photos from your device. Android will show its system photo picker and only share the items you select.</p>
+              <button type="button" onClick={() => pickerRef.current?.click()} className="mx-auto px-4 py-2 rounded-full bg-[#171717] text-white text-[12px] font-semibold">Choose photos</button>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5">

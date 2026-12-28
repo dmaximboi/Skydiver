@@ -37,7 +37,6 @@ interface PhoneIntelligenceScreenProps {
   onUpdateMonitoringConfig: (next: FileMonitoringConfig) => void;
   onClearMetadataIndex: () => void;
   onClearSkyDiveCache: () => void;
-  onSimulateNewFile: () => void;
   onEventAction: (
     ev: NewFileDetectionEvent,
     action: "summarize" | "open" | "ask" | "dismiss"
@@ -72,7 +71,6 @@ export const PhoneIntelligenceScreen: React.FC<PhoneIntelligenceScreenProps> = (
   onUpdateMonitoringConfig,
   onClearMetadataIndex,
   onClearSkyDiveCache,
-  onSimulateNewFile,
   onEventAction,
   onSaveFileSummary,
   onOpenArtifactInStudio,
@@ -202,7 +200,6 @@ export const PhoneIntelligenceScreen: React.FC<PhoneIntelligenceScreenProps> = (
           onRemoveFolder={onRemoveFolder}
           onUpdateConfig={onUpdateMonitoringConfig}
           onClearMetadataIndex={onClearMetadataIndex}
-          onSimulateNewFile={onSimulateNewFile}
           onEventAction={onEventAction}
         />
       )}
