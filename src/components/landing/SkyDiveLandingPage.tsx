@@ -70,6 +70,39 @@ const AI_PROVIDERS = [
   },
 ];
 
+const WALLPAPER_SHOWCASE = [
+  {
+    id: "lake",
+    label: "Mirror Lake",
+    src: "/assets/aistudio/image_0f51be5c.png",
+    caption: "Horizon stillness tuned for minimal clock contrast",
+  },
+  {
+    id: "ridge",
+    label: "Solitary Ridge",
+    src: "/assets/aistudio/image_c401265d.png",
+    caption: "High-contrast sky separation for clean status icons",
+  },
+  {
+    id: "wave",
+    label: "Layered Wave",
+    src: "/assets/aistudio/image_4a00774e.png",
+    caption: "Sculpted monochrome contours with matte shadow falloff",
+  },
+  {
+    id: "dunes",
+    label: "Sand Ripples",
+    src: "/assets/aistudio/image_c8975297.png",
+    caption: "Fine tonal grain framed with custom focal positioning",
+  },
+  {
+    id: "grass",
+    label: "Storm Meadow",
+    src: "/assets/aistudio/image_d61069b5.png",
+    caption: "Deep obsidian cloud canopy behind light monochrome widgets",
+  },
+];
+
 const DRAWER_GROUPS = [
   {
     title: "Workspace",
@@ -89,17 +122,71 @@ const DRAWER_GROUPS = [
   },
 ];
 
+type DrawerSortMode = "groups" | "az" | "used" | "recent";
+
+const ALL_DRAWER_APPS_MOST_USED = [
+  "Notes",
+  "Conversations",
+  "Messages",
+  "Gmail",
+  "Artifact Studio",
+  "Tasks",
+  "Phone",
+  "Maps",
+  "Calendar",
+  "Gallery",
+  "Files",
+  "Camera",
+  "Contacts",
+  "Play Store",
+  "Theme UI",
+  "Settings",
+];
+
+const ALL_DRAWER_APPS_RECENT = [
+  "Artifact Studio",
+  "Conversations",
+  "Notes",
+  "Settings",
+  "Camera",
+  "Maps",
+  "Messages",
+  "Tasks",
+  "Gmail",
+  "Files",
+  "Calendar",
+  "Theme UI",
+  "Phone",
+  "Gallery",
+  "Contacts",
+  "Play Store",
+];
+
 export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
   onLaunchPreview,
 }) => {
   const pageRef = useRef<HTMLDivElement | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [drawerSort, setDrawerSort] = useState<DrawerSortMode>("groups");
+  const [activeWallpaperId, setActiveWallpaperId] = useState<string>("lake");
 
   // Interactive cursor-glide keypad preview state
   const sampleText = "Meet at 4pm to finalize the SkyDive build.";
   const [caretIndex, setCaretIndex] = useState<number>(18);
   const [isGliding, setIsGliding] = useState(false);
   const dragStartRef = useRef<{ x: number; moved: number } | null>(null);
+
+  const activeWallpaper =
+    WALLPAPER_SHOWCASE.find((w) => w.id === activeWallpaperId) ?? WALLPAPER_SHOWCASE[0];
+
+  const sortedFlatApps = React.useMemo(() => {
+    if (drawerSort === "az") {
+      return [...ALL_DRAWER_APPS_MOST_USED].sort((a, b) => a.localeCompare(b));
+    }
+    if (drawerSort === "used") return ALL_DRAWER_APPS_MOST_USED;
+    if (drawerSort === "recent") return ALL_DRAWER_APPS_RECENT;
+    return [];
+  }, [drawerSort]);
 
   const handleCopy = (id: string, text: string) => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
@@ -121,47 +208,79 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
     if (prefersReducedMotion) return;
 
     const ctx = gsap.context(() => {
-      // Hero entrance choreography
+      // Hero entrance choreography (above-the-fold, runs immediately on mount)
       gsap.from(".sd-hero-reveal", {
-        y: 26,
+        y: 22,
         opacity: 0,
-        duration: 0.75,
+        duration: 0.72,
         stagger: 0.08,
         ease: "power3.out",
-        clearProps: "transform",
+        clearProps: "transform,opacity",
       });
 
       gsap.from(".sd-hero-canvas-frame", {
-        y: 18,
+        y: 16,
         opacity: 0,
-        scale: 0.96,
-        duration: 0.95,
-        delay: 0.12,
+        scale: 0.97,
+        duration: 0.9,
+        delay: 0.1,
         ease: "power3.out",
-        clearProps: "transform",
-      });
-
-      // Scroll-triggered section reveals
-      gsap.utils.toArray<HTMLElement>(".sd-scroll-section").forEach((section) => {
-        const items = section.querySelectorAll(".sd-reveal-item");
-        if (items.length === 0) return;
-        gsap.from(items, {
-          y: 24,
-          opacity: 0,
-          duration: 0.68,
-          stagger: 0.08,
-          ease: "power2.out",
-          clearProps: "transform",
-          scrollTrigger: {
-            trigger: section,
-            start: "top 82%",
-            once: true,
-          },
-        });
+        clearProps: "transform,opacity",
       });
     }, root);
 
-    return () => ctx.revert();
+    // Reliable scroll reveal via IntersectionObserver so below-the-fold content
+    // can NEVER get stuck at opacity: 0 on any viewport or embedded frame.
+    const sections = Array.from(root.querySelectorAll<HTMLElement>(".sd-scroll-section"));
+    const revealedSet = new WeakSet<HTMLElement>();
+
+    const revealSection = (section: HTMLElement) => {
+      if (revealedSet.has(section)) return;
+      revealedSet.add(section);
+      const items = section.querySelectorAll<HTMLElement>(".sd-reveal-item");
+      if (items.length === 0) return;
+      gsap.fromTo(
+        items,
+        { y: 20, opacity: 0.15 },
+        {
+          y: 0,
+          opacity: 1,
+          duration: 0.65,
+          stagger: 0.07,
+          ease: "power2.out",
+          clearProps: "transform,opacity",
+        }
+      );
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            revealSection(entry.target as HTMLElement);
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.05, rootMargin: "0px 0px -24px 0px" }
+    );
+
+    sections.forEach((sec) => {
+      const rect = sec.getBoundingClientRect();
+      if (rect.top < window.innerHeight * 0.96) {
+        revealSection(sec);
+      } else {
+        observer.observe(sec);
+      }
+    });
+
+    const refreshTimer = window.setTimeout(() => ScrollTrigger.refresh(), 250);
+
+    return () => {
+      window.clearTimeout(refreshTimer);
+      observer.disconnect();
+      ctx.revert();
+    };
   }, []);
 
   const scrollToSection = (id: string) => {
@@ -174,7 +293,7 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
   return (
     <div
       ref={pageRef}
-      className="min-h-screen h-[100dvh] overflow-y-auto bg-[#F5F5F5] text-[#171717] antialiased selection:bg-[#171717] selection:text-[#FFFFFF]"
+      className="min-h-screen w-full bg-[#F5F5F5] text-[#171717] antialiased selection:bg-[#171717] selection:text-[#FFFFFF]"
     >
       {/* 3-Zone Editorial Top Bar */}
       <header className="sticky top-0 z-40 h-16 bg-[#F5F5F5]/95 backdrop-blur-sm border-b border-[#E5E5E5]">
@@ -315,7 +434,7 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
 
       {/* Monochrome Photography Editorial Strip */}
       <section className="sd-scroll-section bg-[#FFFFFF] border-b border-[#E5E5E5]">
-        <div className="max-w-[1240px] mx-auto px-5 md:px-10 py-16 md:py-22">
+        <div className="max-w-[1240px] mx-auto px-5 md:px-10 py-16 md:py-24">
           <div className="sd-reveal-item grid grid-cols-1 lg:grid-cols-12 gap-6 items-end mb-10">
             <div className="lg:col-span-7">
               <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#737373] mb-3">
@@ -329,34 +448,60 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
               </h2>
             </div>
             <p className="lg:col-span-5 text-[14.5px] leading-[1.6] text-[#525252]">
-              Every wallpaper supports user-controlled fit, zoom, and focal positioning so
-              photographs stay composed behind your clock, notifications, and dock.
+              Every included monochrome wallpaper supports user-controlled fit, zoom, and
+              focal positioning so photography stays composed behind your clock,
+              notifications, and dock.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-            <figure className="sd-reveal-item md:col-span-7 overflow-hidden rounded-2xl border border-[#E5E5E5] bg-[#171717]">
+          <div className="sd-reveal-item space-y-4">
+            <div className="relative overflow-hidden rounded-2xl border border-[#E5E5E5] bg-[#171717]">
               <img
-                src="/assets/aistudio/image_0f51be5c.png"
-                alt="Monochrome lake horizon wallpaper included in SkyDive"
-                className="w-full h-[260px] md:h-[340px] object-cover grayscale"
+                src={activeWallpaper.src}
+                alt={`${activeWallpaper.label} monochrome wallpaper`}
+                className="w-full h-[300px] sm:h-[380px] md:h-[440px] object-cover grayscale transition-opacity duration-300"
               />
-            </figure>
-            <div className="md:col-span-5 grid grid-rows-2 gap-4">
-              <figure className="sd-reveal-item overflow-hidden rounded-2xl border border-[#E5E5E5] bg-[#171717]">
-                <img
-                  src="/assets/aistudio/image_c401265d.png"
-                  alt="Solitary tree monochrome ridge wallpaper"
-                  className="w-full h-[162px] object-cover grayscale"
-                />
-              </figure>
-              <figure className="sd-reveal-item overflow-hidden rounded-2xl border border-[#E5E5E5] bg-[#171717]">
-                <img
-                  src="/assets/aistudio/image_4a00774e.png"
-                  alt="Sculpted monochrome wave texture wallpaper"
-                  className="w-full h-[162px] object-cover grayscale"
-                />
-              </figure>
+              <div className="px-5 py-3.5 bg-[#171717] text-[#FFFFFF] flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13px] font-semibold tracking-tight">
+                  {activeWallpaper.label}
+                </span>
+                <span className="font-mono text-[11px] text-[#A3A3A3]">
+                  {activeWallpaper.caption}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              {WALLPAPER_SHOWCASE.map((wp) => {
+                const isActive = wp.id === activeWallpaperId;
+                return (
+                  <button
+                    key={wp.id}
+                    type="button"
+                    onClick={() => setActiveWallpaperId(wp.id)}
+                    className={`group text-left overflow-hidden rounded-xl border transition-colors ${
+                      isActive
+                        ? "border-[#171717] ring-1 ring-[#171717]"
+                        : "border-[#E5E5E5] hover:border-[#737373]"
+                    }`}
+                  >
+                    <img
+                      src={wp.src}
+                      alt={wp.label}
+                      className="w-full h-[76px] object-cover grayscale group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                    <div
+                      className={`px-2.5 py-2 text-[11.5px] font-medium truncate ${
+                        isActive
+                          ? "bg-[#171717] text-[#FFFFFF]"
+                          : "bg-[#F5F5F5] text-[#262626]"
+                      }`}
+                    >
+                      {wp.label}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -367,7 +512,7 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
         id="features"
         className="sd-scroll-section bg-[#F5F5F5] border-b border-[#E5E5E5]"
       >
-        <div className="max-w-[1240px] mx-auto px-5 md:px-10 py-16 md:py-22 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+        <div className="max-w-[1240px] mx-auto px-5 md:px-10 py-16 md:py-24 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
           <div className="lg:col-span-5 space-y-5 sd-reveal-item">
             <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#737373]">
               02 · Drawer & Native Bridge
@@ -402,40 +547,86 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
           </div>
 
           <div className="lg:col-span-7 sd-reveal-item rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-3">
               <span className="text-[13px] font-semibold text-[#171717]">
-                Grouped App Drawer
+                App Drawer Preview
               </span>
-              <div className="flex items-center gap-4 text-[11.5px] font-mono text-[#737373]">
-                <span className="text-[#171717] font-semibold underline underline-offset-4">
-                  Groups
-                </span>
-                <span>A–Z</span>
-                <span>Most Used</span>
-                <span>Recent</span>
+              <div className="flex items-center gap-4 text-[11.5px] font-mono">
+                {(
+                  [
+                    { id: "groups", label: "Groups" },
+                    { id: "az", label: "A–Z" },
+                    { id: "used", label: "Most Used" },
+                    { id: "recent", label: "Recent" },
+                  ] as Array<{ id: DrawerSortMode; label: string }>
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setDrawerSort(tab.id)}
+                    className={`transition-colors ${
+                      drawerSort === tab.id
+                        ? "text-[#171717] font-semibold underline underline-offset-4"
+                        : "text-[#737373] hover:text-[#171717]"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
             </div>
-            <div className="divide-y divide-[#E5E5E5]">
-              {DRAWER_GROUPS.map((group) => (
-                <div key={group.title} className="px-6 py-4">
-                  <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#737373] mb-3">
-                    {group.title}
-                  </p>
-                  <div className="grid grid-cols-4 gap-3">
-                    {group.apps.map((appName) => (
-                      <div key={appName} className="flex flex-col items-center text-center gap-1.5">
-                        <div className="w-10 h-10 rounded-xl bg-[#171717] text-[#FFFFFF] flex items-center justify-center font-mono text-[12px] font-semibold">
-                          {appName.slice(0, 2).toUpperCase()}
+            {drawerSort === "groups" ? (
+              <div className="divide-y divide-[#E5E5E5]">
+                {DRAWER_GROUPS.map((group) => (
+                  <div key={group.title} className="px-6 py-4">
+                    <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#737373] mb-3">
+                      {group.title}
+                    </p>
+                    <div className="grid grid-cols-4 gap-3">
+                      {group.apps.map((appName) => (
+                        <div
+                          key={appName}
+                          className="flex flex-col items-center text-center gap-1.5"
+                        >
+                          <div className="w-10 h-10 rounded-xl bg-[#171717] text-[#FFFFFF] flex items-center justify-center font-mono text-[12px] font-semibold">
+                            {appName.slice(0, 2).toUpperCase()}
+                          </div>
+                          <span className="text-[11.5px] text-[#262626] truncate w-full">
+                            {appName}
+                          </span>
                         </div>
-                        <span className="text-[11.5px] text-[#262626] truncate w-full">
-                          {appName}
-                        </span>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
+                ))}
+              </div>
+            ) : (
+              <div className="px-6 py-5">
+                <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#737373] mb-4">
+                  Sorted by{" "}
+                  {drawerSort === "az"
+                    ? "Alphabetical (A–Z)"
+                    : drawerSort === "used"
+                      ? "Most Used"
+                      : "Recently Opened"}
+                </p>
+                <div className="grid grid-cols-4 gap-x-3 gap-y-5">
+                  {sortedFlatApps.map((appName) => (
+                    <div
+                      key={appName}
+                      className="flex flex-col items-center text-center gap-1.5"
+                    >
+                      <div className="w-10 h-10 rounded-xl bg-[#171717] text-[#FFFFFF] flex items-center justify-center font-mono text-[12px] font-semibold">
+                        {appName.slice(0, 2).toUpperCase()}
+                      </div>
+                      <span className="text-[11.5px] text-[#262626] truncate w-full">
+                        {appName}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -445,7 +636,7 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
         id="keypad"
         className="sd-scroll-section bg-[#FFFFFF] border-b border-[#E5E5E5]"
       >
-        <div className="max-w-[1240px] mx-auto px-5 md:px-10 py-16 md:py-22 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="max-w-[1240px] mx-auto px-5 md:px-10 py-16 md:py-24 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-6 order-2 lg:order-1 sd-reveal-item">
             <div className="rounded-2xl border border-[#E5E5E5] bg-[#171717] text-[#FFFFFF] overflow-hidden">
               <div className="px-5 py-3.5 border-b border-[#262626] flex items-center justify-between">
