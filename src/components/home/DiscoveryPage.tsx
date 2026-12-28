@@ -19,6 +19,7 @@ import type {
 } from "../../types/skydive";
 import { summarizeNewsOrText } from "../../services/aiService";
 import { BrandLogo } from "../common/BrandLogo";
+import { apiUrl } from "../../services/apiUrl";
 
 interface DiscoveryPageProps {
   isActive: boolean;
@@ -69,7 +70,7 @@ export const DiscoveryPage: React.FC<DiscoveryPageProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/news?feed=all");
+      const res = await fetch(apiUrl("/api/news?feed=all"));
       const data = (await res.json()) as {
         articles?: NewsArticle[];
         error?: string;

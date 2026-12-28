@@ -1,3 +1,4 @@
+import { saveFile } from "./saveFile";
 import type {
   ArtifactCategory,
   ArtifactEditSnapshot,
@@ -527,12 +528,7 @@ export async function exportArtifactFile(artifact: SkyDiveArtifact): Promise<{
 }> {
   const blob = await buildArtifactBlob(artifact);
   const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = artifact.name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  saveFile(url, artifact.name);
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   return { ok: true, fileName: artifact.name, sizeBytes: blob.size };
 }

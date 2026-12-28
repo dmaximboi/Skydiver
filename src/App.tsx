@@ -112,6 +112,7 @@ import {
 } from "./components/intelligence/PhoneIntelligenceScreen";
 import { SensorToolsDrawer } from "./components/DesktopCompanionPanel";
 import { SkyDiveLandingPage } from "./components/landing/SkyDiveLandingPage";
+import { apiUrl } from "./services/apiUrl";
 
 function formatShortTime(d = new Date()): string {
   return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -311,7 +312,7 @@ export default function App() {
     setWeatherLoading(true);
     setWeatherError(null);
     try {
-      const res = await fetch(`/api/weather?lat=${lat}&lon=${lon}`);
+      const res = await fetch(apiUrl(`/api/weather?lat=${lat}&lon=${lon}`));
       const data = (await res.json()) as WeatherData & { error?: string };
       if (!res.ok) throw new Error(data.error || "Weather unavailable");
       setWeather(data);
@@ -331,7 +332,7 @@ export default function App() {
     setWeatherError(null);
     try {
       const res = await fetch(
-        `/api/weather?city=${encodeURIComponent(trimmed)}`
+        apiUrl(`/api/weather?city=${encodeURIComponent(trimmed)}`)
       );
       const data = (await res.json()) as WeatherData & { error?: string };
       if (!res.ok) throw new Error(data.error || "City weather unavailable");

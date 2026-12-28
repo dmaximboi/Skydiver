@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { NewsArticle } from "../../types/skydive";
 import { summarizeNewsOrText } from "../../services/aiService";
+import { apiUrl } from "../../services/apiUrl";
 
 interface NewsReaderTabProps {
   initialCategory?: string;
@@ -38,7 +39,7 @@ export const NewsReaderTab: React.FC<NewsReaderTabProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/news?feed=${encodeURIComponent(feed)}`);
+      const res = await fetch(apiUrl(`/api/news?feed=${encodeURIComponent(feed)}`));
       const data = (await res.json()) as {
         articles?: NewsArticle[];
         error?: string;

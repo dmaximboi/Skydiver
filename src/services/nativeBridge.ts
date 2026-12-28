@@ -19,6 +19,7 @@ export interface NativeLauncherBridge {
   dial?: (number: string) => boolean;
   composeSms?: (recipient: string, body: string) => boolean;
   vibrate?: (ms: number) => void;
+  saveFile?: (base64: string, fileName: string, mimeType: string) => boolean;
   openAccessibilitySettings?: () => void;
   openNotificationAccessSettings?: () => void;
   openDefaultLauncherSettings?: () => void;

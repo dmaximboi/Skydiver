@@ -1,3 +1,4 @@
+import { saveFile } from "../../services/saveFile";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Bell,
@@ -421,12 +422,7 @@ export const StorageAndMediaPanel: React.FC<StorageAndMediaPanelProps> = ({
 
   const handleSaveStatusCopy = (item: WhatsAppStatusItem) => {
     if (!item.previewUrl) return;
-    const a = document.createElement("a");
-    a.href = item.previewUrl;
-    a.download = item.name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    saveFile(item.previewUrl, item.name);
   };
 
   return (

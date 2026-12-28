@@ -1,4 +1,5 @@
 import type { AIProviderId, PlannedToolCall } from "../types/skydive";
+import { apiUrl } from "./apiUrl";
 
 export interface SendAIMessageResponse {
   reply: string;
@@ -21,7 +22,7 @@ export interface AIHealthResponse {
 
 export async function fetchAIHealth(): Promise<AIHealthResponse | null> {
   try {
-    const res = await fetch("/api/ai/health");
+    const res = await fetch(apiUrl("/api/ai/health"));
     if (!res.ok) return null;
     return (await res.json()) as AIHealthResponse;
   } catch {
@@ -34,7 +35,7 @@ export async function testAIProviderConnection(
   model: string
 ): Promise<{ ok: boolean; message: string }> {
   try {
-    const res = await fetch("/api/ai/test", {
+    const res = await fetch(apiUrl("/api/ai/test"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ provider, model }),
@@ -71,7 +72,7 @@ export async function sendSkyDivePrompt(payload: {
     activeWallpaper?: string;
   };
 }): Promise<SendAIMessageResponse> {
-  const res = await fetch("/api/ai/chat", {
+  const res = await fetch(apiUrl("/api/ai/chat"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -88,7 +89,7 @@ export async function summarizeNewsOrText(params: {
   text: string;
   question?: string;
 }): Promise<string> {
-  const res = await fetch("/api/ai/summarize", {
+  const res = await fetch(apiUrl("/api/ai/summarize"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

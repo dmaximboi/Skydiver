@@ -80,9 +80,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const modelsForProvider = (p: AIProviderId): string[] => {
     if (p === "gemini") return ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
-    if (p === "claude") return ["claude-sonnet-4-5", "claude-3-7-sonnet"];
-    if (p === "openai") return ["gpt-4.1", "gpt-4o-mini"];
-    return ["deepseek-chat", "deepseek-reasoner"];
+    if (p === "claude") return ["claude-sonnet-5-6", "claude-haiku-5-5"];
+    if (p === "openai") return ["gpt-6-luna", "gpt-6.1-terra"];
+    return ["deepseek-flash", "deepseek-v4-pro"];
   };
 
   const currentTabMeta = TABS.find((t) => t.id === activeTab) ?? TABS[0];

@@ -1,24 +1,36 @@
 package com.launcher.mono
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.MediaStore
 import android.provider.Settings
+import android.util.Base64
+import android.webkit.GeolocationPermissions
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 /**
  * Lightweight, fast native Android launcher host for the monochrome AI launcher.
@@ -28,6 +40,26 @@ import org.json.JSONObject
  */
 class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
+
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        val clip = data?.clipData
+        val uris = if (clip != null) {
+            Array(clip.itemCount) { clip.getItemAt(it).uri }
+        } else {
+            WebChromeClient.FileChooserParams.parseResult(result.resultCode, data)
+        }
+        fileCallback?.onReceiveValue(uris)
+        fileCallback = null
+    }
+
+    private var geoOrigin: String? = null
+    private var geoCallback: GeolocationPermissions.Callback? = null
+    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        geoCallback?.invoke(geoOrigin, granted, false)
+        geoCallback = null
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,6 +112,35 @@ class MainActivity : ComponentActivity() {
                     } else {
                         runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                         true
+                    }
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    view: WebView?,
+                    callback: ValueCallback<Array<Uri>>,
+                    params: FileChooserParams
+                ): Boolean {
+                    fileCallback?.onReceiveValue(null)
+                    fileCallback = callback
+                    val intent = params.createIntent()
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+                    return runCatching { filePicker.launch(intent) }.isSuccess.also { opened ->
+                        if (!opened) fileCallback = null
+                    }
+                }
+
+                override fun onGeolocationPermissionsShowPrompt(
+                    origin: String,
+                    callback: GeolocationPermissions.Callback
+                ) {
+                    val permission = Manifest.permission.ACCESS_COARSE_LOCATION
+                    if (ContextCompat.checkSelfPermission(this@MainActivity, permission) == PackageManager.PERMISSION_GRANTED) {
+                        callback.invoke(origin, true, false)
+                    } else {
+                        geoOrigin = origin
+                        geoCallback = callback
+                        locationPermission.launch(permission)
                     }
                 }
             }
@@ -177,6 +238,29 @@ class MainActivity : ComponentActivity() {
                 )
             }
             return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun saveFile(base64: String, fileName: String, mimeType: String): Boolean {
+            val saved = runCatching {
+                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                val safeName = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                        put(MediaStore.Downloads.MIME_TYPE, mimeType.substringBefore(';'))
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+                    contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+                } else {
+                    File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), safeName).writeBytes(bytes)
+                }
+            }.isSuccess
+            runOnUiThread {
+                val message = if (saved) "Saved $fileName" else "Could not save $fileName"
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+            }
+            return saved
         }
 
         @JavascriptInterface
