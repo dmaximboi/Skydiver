@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
-  CalendarDays,
   Camera,
   CheckSquare,
   Code2,
@@ -9,8 +8,6 @@ import {
   FileText,
   FolderSearch,
   Image as ImageIcon,
-  Mail,
-  MapPin,
   MessageCircle,
   MessageSquare,
   Palette,
@@ -163,13 +160,12 @@ export const CameraScreen: React.FC<{
   );
 };
 
-type DrawerGroup = "Workspace" | "Communication" | "Google & Web" | "System & Tools" | "Android Apps";
+type DrawerGroup = "Workspace" | "Communication" | "System & Tools" | "Android Apps";
 type DrawerSortMode = "groups" | "az" | "mostUsed" | "recent";
 
 const DRAWER_GROUP_ORDER: DrawerGroup[] = [
   "Workspace",
   "Communication",
-  "Google & Web",
   "System & Tools",
   "Android Apps",
 ];
@@ -183,9 +179,8 @@ const SORT_TABS: Array<{ id: DrawerSortMode; label: string }> = [
 
 export const AppDrawerScreen: React.FC<{
   onNavigate: (screen: LauncherScreen) => void;
-  onOpenGoogle: (id: GoogleShortcutId) => void;
   onBack: () => void;
-}> = ({ onNavigate, onOpenGoogle, onBack }) => {
+}> = ({ onNavigate, onBack }) => {
   const [query, setQuery] = useState("");
   const [deviceApps] = useState<NativeAppInfo[]>(() => getInstalledDeviceApps());
   const [sortMode, setSortMode] = useState<DrawerSortMode>("groups");
