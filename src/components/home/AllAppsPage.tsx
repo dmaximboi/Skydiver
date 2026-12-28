@@ -30,6 +30,7 @@ import type { GoogleShortcutId, LauncherScreen } from "../../types/skydive";
 import type { PhoneIntelTab } from "../intelligence/PhoneIntelligenceScreen";
 import {
   getInstalledDeviceApps,
+  openNativeIntent,
   loadAppUsage,
   recordAppLaunch,
   type AppUsageRecord,
@@ -211,7 +212,7 @@ export const AllAppsPage: React.FC<AllAppsPageProps> = ({
         subtitle: "Google Search",
         group: "Google & Web",
         Icon: Globe,
-        onLaunch: () => launchApp("browser", () => onOpenGoogle("location")),
+        onLaunch: () => launchApp("browser", () => { if (!openNativeIntent("https://www.google.com")) window.alert("No browser could open Google Search."); }),
       },
       {
         id: "themeUI",
