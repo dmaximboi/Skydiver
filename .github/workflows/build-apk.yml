@@ -17,11 +17,11 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Build web launcher bundle
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run build
           rm -rf android/app/src/main/assets/www
           mkdir -p android/app/src/main/assets/www
@@ -47,7 +47,7 @@ jobs:
           SKYDIVE_KEY_PASSWORD: ${{ secrets.SKYDIVE_KEY_PASSWORD }}
         run: |
           if [ -n "$SKYDIVE_KEYSTORE_BASE64" ] && [ -n "$SKYDIVE_KEYSTORE_PASSWORD" ] && [ -n "$SKYDIVE_KEY_ALIAS" ] && [ -n "$SKYDIVE_KEY_PASSWORD" ]; then
-            echo "$SKYDIVE_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/skydive.jks"
+            printf '%s' "$SKYDIVE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ runner.temp }}/skydive.jks"
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "Persistent signing keystore loaded."
           else
