@@ -19,6 +19,7 @@ import android.util.Base64
 import android.webkit.GeolocationPermissions
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.PermissionRequest
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -60,6 +61,22 @@ class MainActivity : ComponentActivity() {
         }
         fileCallback?.onReceiveValue(uris)
         fileCallback = null
+    }
+
+    private var pendingWebPermission: PermissionRequest? = null
+    private val webMediaPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        val request = pendingWebPermission
+        pendingWebPermission = null
+        if (request != null) {
+            val grantedResources = request.resources.filter { resource ->
+                when (resource) {
+                    PermissionRequest.RESOURCE_AUDIO_CAPTURE -> results[Manifest.permission.RECORD_AUDIO] == true
+                    PermissionRequest.RESOURCE_VIDEO_CAPTURE -> results[Manifest.permission.CAMERA] == true
+                    else -> false
+                }
+            }.toTypedArray()
+            if (grantedResources.isNotEmpty()) request.grant(grantedResources) else request.deny()
+        }
     }
 
     private var geoOrigin: String? = null
@@ -128,6 +145,36 @@ class MainActivity : ComponentActivity() {
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    runOnUiThread {
+                        val requested = request.resources.mapNotNull { resource ->
+                            when (resource) {
+                                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
+                                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Manifest.permission.CAMERA
+                                else -> null
+                            }
+                        }.distinct()
+                        if (requested.isEmpty()) {
+                            request.deny()
+                            return@runOnUiThread
+                        }
+                        val missing = requested.filter { permission ->
+                            ContextCompat.checkSelfPermission(this@MainActivity, permission) != PackageManager.PERMISSION_GRANTED
+                        }
+                        if (missing.isEmpty()) {
+                            request.grant(request.resources.filter { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE || it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }.toTypedArray())
+                        } else {
+                            pendingWebPermission?.deny()
+                            pendingWebPermission = request
+                            webMediaPermission.launch(missing.toTypedArray())
+                        }
+                    }
+                }
+
+                override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                    if (pendingWebPermission == request) pendingWebPermission = null
+                }
+
                 override fun onShowFileChooser(
                     view: WebView?,
                     callback: ValueCallback<Array<Uri>>,
