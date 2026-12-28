@@ -65,6 +65,22 @@ export const SKYDIVE_TOOLS = [
   },
   {
     type: "function" as const,
+    name: "list_installed_apps",
+    description: "List real Android applications visible to SkyDive through the launcher package query. Returns app labels and exact package names. Does not read app data.",
+    parameters: { type: "object", properties: {}, required: [] },
+  },
+  {
+    type: "function" as const,
+    name: "open_installed_app",
+    description: "Open an installed Android app by the exact package name returned by list_installed_apps. The action fails clearly if the app is not installed or cannot be launched.",
+    parameters: {
+      type: "object",
+      properties: { packageName: { type: "string", description: "Exact Android package name returned by list_installed_apps." } },
+      required: ["packageName"],
+    },
+  },
+  {
+    type: "function" as const,
     name: "open_app",
     description:
       "Open a SkyDive section or third-party app shortcut (gallery, notes, conversations, tasks, call, message, settings, gmail, calendar, location, playstore).",
