@@ -3,7 +3,7 @@ name: Build SkyDive APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, overhaul/real-native-launcher-2026]
 
 jobs:
   build-apk:
@@ -22,6 +22,7 @@ jobs:
       - name: Build web launcher bundle
         run: |
           npm install --legacy-peer-deps
+          npm run lint
           npm run build
           rm -rf android/app/src/main/assets/www
           mkdir -p android/app/src/main/assets/www
