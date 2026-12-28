@@ -113,6 +113,7 @@ import { SensorToolsDrawer } from "./components/DesktopCompanionPanel";
 import { SkyDiveLandingPage } from "./components/landing/SkyDiveLandingPage";
 import { apiUrl } from "./services/apiUrl";
 import {
+  clearNativeNotifications,
   composeNativeSms,
   dialNativeNumber,
   getInstalledDeviceApps,
@@ -601,8 +602,8 @@ export default function App() {
                 : null
             );
             setScreen("camera");
-            appendLog("open_camera", "CAMERA", true, "Launched CameraX preview");
-            executed.push({ name: call.name, summary: "Opened Camera" });
+            appendLog("open_camera", "CAMERA", true, "Opened SkyDive camera screen; Android may still request runtime permission");
+            executed.push({ name: call.name, summary: "Opened Camera. The device permission prompt and live preview determine whether capture is available." });
           }
         } else if (call.name === "search_gallery") {
           const q = String(args.query || "");
@@ -615,8 +616,8 @@ export default function App() {
           const body = String(args.body || "");
           setMessageDraft({ recipient, body });
           setScreen("message");
-          appendLog("draft_message", "CONTACTS", true, recipient || "Draft");
-          executed.push({ name: call.name, summary: "Drafted message in Message" });
+          appendLog("draft_message", "LOCAL_MESSAGE_DRAFT", true, recipient || "Draft");
+          executed.push({ name: call.name, summary: "Prepared a message draft. The recipient must be verified in the composer before opening the messaging app." });
         } else if (call.name === "call_contact") {
           const contactName = String(args.contactName || "");
           setCallQuery(contactName);
@@ -630,24 +631,19 @@ export default function App() {
           executed.push({ name: call.name, summary: `Opened Call for ${contactName}` });
         } else if (call.name === "play_music") {
           const query = String(args.query || "").toLowerCase();
-          const track =
-            RECENT_MUSIC_TRACKS.find((t) =>
-              t.title.toLowerCase().includes(query)
-            ) || RECENT_MUSIC_TRACKS[0];
-          setLiveTask((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  status: "Running",
-                  description: `Playing "${track.title}"...`,
-                  progress,
-                }
-              : null
-          );
-          setActiveTrack(track);
-          setIsPlayingMusic(true);
-          appendLog("play_music", "MEDIA_CONTROL", true, track.title);
-          executed.push({ name: call.name, summary: `Playing: ${track.title}` });
+          const track = RECENT_MUSIC_TRACKS.find((item) => item.title.toLowerCase().includes(query));
+          if (!track) {
+            appendLog("play_music", "MEDIA_CONTROL", false, "No user music tracks are available");
+            executed.push({ name: call.name, summary: "No music tracks are available in SkyDive yet. Add a track from a supported music source first." });
+          } else {
+            setLiveTask((prev) => prev
+              ? { ...prev, status: "Running", description: "Opening " + track.title + "...", progress }
+              : null);
+            setActiveTrack(track);
+            setIsPlayingMusic(true);
+            appendLog("play_music", "MEDIA_CONTROL", true, track.title);
+            executed.push({ name: call.name, summary: "Selected " + track.title + "." });
+          }
         } else if (call.name === "list_installed_apps") {
           const installed = getInstalledDeviceApps();
           const summary = installed.length
@@ -1136,9 +1132,10 @@ export default function App() {
             executed.push({ name: call.name, summary: `Opened ${target}` });
           }
         } else if (call.name === "clear_notifications") {
+          const nativeCleared = clearNativeNotifications();
           setNotifications([]);
-          appendLog("clear_notifications", "NOTIFICATION_LISTENER", true, "Cleared");
-          executed.push({ name: call.name, summary: "Cleared all notifications" });
+          appendLog("clear_notifications", "LOCAL_NOTIFICATION_HISTORY", true, nativeCleared ? "Native history cleared" : "Launcher list cleared");
+          executed.push({ name: call.name, summary: "Cleared SkyDive's stored notification list. This does not dismiss notifications inside their source apps." });
         } else if (call.name === "toggle_setting") {
           const key = String(args.key || "");
           const val = String(args.value || "");
