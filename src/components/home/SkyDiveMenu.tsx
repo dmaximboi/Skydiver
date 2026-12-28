@@ -125,7 +125,7 @@ export const SkyDiveMenu: React.FC<SkyDiveMenuProps> = ({
               }}
               className="w-full py-2.5 px-3 rounded-xl bg-[#262626] hover:bg-[#FFFFFF] hover:text-[#171717] text-[12px] font-semibold text-[#FFFFFF] transition-colors flex items-center justify-between"
             >
-              <span>Landing &amp; APK Guide</span>
+              <span>Landing Showcase</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </button>
           )}

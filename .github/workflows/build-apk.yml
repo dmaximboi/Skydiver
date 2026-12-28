@@ -8,6 +8,8 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -72,20 +74,7 @@ jobs:
         run: |
           gradle assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/skydive-debug.apk
-          {
-            echo "## SkyDive APK Built (Debug Signature)"
-            echo "Add these 4 repository secrets under **Settings > Secrets and variables > Actions** for a persistent release signing key:"
-            echo "- \`SKYDIVE_KEYSTORE_BASE64\`"
-            echo "- \`SKYDIVE_KEYSTORE_PASSWORD\`"
-            echo "- \`SKYDIVE_KEY_ALIAS\` (use \`skydive\`)"
-            echo "- \`SKYDIVE_KEY_PASSWORD\`"
-            echo ""
-            echo "Generate your keystore once locally:"
-            echo "\`\`\`bash"
-            echo "keytool -genkeypair -v -keystore skydive.jks -keyalg RSA -keysize 2048 -validity 10000 -alias skydive"
-            echo "base64 -w 0 skydive.jks"
-            echo "\`\`\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "## SkyDive APK built (debug signature)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload downloadable SkyDive APK
         uses: actions/upload-artifact@v4
@@ -93,3 +82,12 @@ jobs:
           name: skydive-apk
           path: android/app/build/outputs/apk/skydive-*.apk
           if-no-files-found: error
+
+      - name: Publish latest GitHub Release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: SkyDive Latest Build
+          body: Latest compiled SkyDive Android launcher APK.
+          make_latest: "true"
+          files: android/app/build/outputs/apk/skydive-*.apk

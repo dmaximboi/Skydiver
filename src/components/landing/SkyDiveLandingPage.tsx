@@ -3,15 +3,31 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
   ArrowUpRight,
-  Check,
+  Calendar,
+  Camera,
+  CheckSquare,
   ChevronRight,
-  Copy,
+  Code2,
   Download,
   FileCode2,
+  FileText,
+  FolderOpen,
   Grid,
-  KeyRound,
+  Image as ImageIcon,
   Keyboard,
+  Lock,
+  Mail,
+  MapPin,
+  MessageSquare,
+  MessagesSquare,
+  Palette,
+  Phone,
+  Settings,
+  ShieldCheck,
+  ShoppingBag,
   Smartphone,
+  Users,
+  Zap,
 } from "lucide-react";
 import { BrandLogo } from "../common/BrandLogo";
 import { ParachuteThreeCanvas } from "./ParachuteThreeCanvas";
@@ -22,51 +38,66 @@ interface SkyDiveLandingPageProps {
   onLaunchPreview: () => void;
 }
 
-const KEYTOOL_CMD =
-  "keytool -genkeypair -v -keystore skydive.jks -keyalg RSA -keysize 2048 -validity 10000 -alias skydive";
-const BASE64_UNIX_CMD = "base64 -i skydive.jks | tr -d '\\n'";
-const BASE64_WIN_CMD =
-  '[Convert]::ToBase64String([IO.File]::ReadAllBytes("skydive.jks"))';
-
-const SIGNING_SECRETS = [
-  {
-    name: "SKYDIVE_KEYSTORE_BASE64",
-    value: "Base64 output of skydive.jks",
-  },
-  {
-    name: "SKYDIVE_KEYSTORE_PASSWORD",
-    value: "Password chosen during keytool generation",
-  },
-  {
-    name: "SKYDIVE_KEY_ALIAS",
-    value: "skydive",
-  },
-  {
-    name: "SKYDIVE_KEY_PASSWORD",
-    value: "Key password (often same as keystore password)",
-  },
-];
+const APP_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  Notes: FileText,
+  Tasks: CheckSquare,
+  "Artifact Studio": Code2,
+  Files: FolderOpen,
+  Phone: Phone,
+  Messages: MessageSquare,
+  Conversations: MessagesSquare,
+  Contacts: Users,
+  Gmail: Mail,
+  Calendar: Calendar,
+  Maps: MapPin,
+  "Play Store": ShoppingBag,
+  Camera: Camera,
+  Gallery: ImageIcon,
+  "Theme UI": Palette,
+  Settings: Settings,
+};
 
 const AI_PROVIDERS = [
   {
     name: "Gemini",
-    envKey: "GEMINI_API_KEY",
-    capability: "Native tool calling, fast task routing, live web context",
+    role: "Primary Routing",
+    capability: "Native tool calling, fast task routing, and live context awareness.",
   },
   {
     name: "OpenAI",
-    envKey: "OPENAI_API_KEY",
-    capability: "Function calling across notes, tasks, files, and launcher settings",
+    role: "Connected Adapter",
+    capability: "Structured actions across notes, tasks, files, and launcher controls.",
   },
   {
     name: "Claude",
-    envKey: "ANTHROPIC_API_KEY",
-    capability: "Structured document drafting, note synthesis, and device intents",
+    role: "Connected Adapter",
+    capability: "Thoughtful drafting, note synthesis, and document editing workflows.",
   },
   {
     name: "DeepSeek",
-    envKey: "DEEPSEEK_API_KEY",
-    capability: "Cost-efficient reasoning connected to the same launcher prompt",
+    role: "Connected Adapter",
+    capability: "Fast reasoning linked seamlessly to the same launcher environment.",
+  },
+];
+
+const SECURITY_PILLARS = [
+  {
+    title: "Zero Embedded Secrets",
+    description:
+      "Private credentials and AI provider keys are never packaged inside the Android app binary.",
+    Icon: Lock,
+  },
+  {
+    title: "Permission-Gated Actions",
+    description:
+      "Camera, contacts, location, and notifications remain strictly opt-in under your control.",
+    Icon: ShieldCheck,
+  },
+  {
+    title: "Lightweight & Native",
+    description:
+      "Hardware-accelerated shell with shrunk resources and offline local asset loading for fast startup.",
+    Icon: Zap,
   },
 ];
 
@@ -166,12 +197,61 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
   onLaunchPreview,
 }) => {
   const pageRef = useRef<HTMLDivElement | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [drawerSort, setDrawerSort] = useState<DrawerSortMode>("groups");
   const [activeWallpaperId, setActiveWallpaperId] = useState<string>("lake");
+  const [apkBusy, setApkBusy] = useState(false);
+  const [apkNotice, setApkNotice] = useState<string | null>(null);
+  const [apkMeta, setApkMeta] = useState<{
+    available: boolean;
+    sizeBytes?: number;
+  }>({ available: false });
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/apk/latest")
+      .then((r) => (r.ok ? r.json() : { available: false }))
+      .then((data: { available?: boolean; sizeBytes?: number }) => {
+        if (active && data.available) {
+          setApkMeta({ available: true, sizeBytes: data.sizeBytes });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleDownloadApk = async () => {
+    if (apkBusy) return;
+    setApkNotice(null);
+    setApkBusy(true);
+    try {
+      const res = await fetch("/api/apk/latest");
+      const data = (await res.json().catch(() => ({ available: false }))) as {
+        available?: boolean;
+        downloadUrl?: string;
+      };
+      if (data.available && data.downloadUrl) {
+        const a = document.createElement("a");
+        a.href = data.downloadUrl;
+        a.download = "SkyDive.apk";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } else {
+        setApkNotice(
+          "The latest Android package is being prepared. You can try the live preview now."
+        );
+      }
+    } catch {
+      setApkNotice("Unable to reach the download server right now.");
+    } finally {
+      setApkBusy(false);
+    }
+  };
 
   // Interactive cursor-glide keypad preview state
-  const sampleText = "Meet at 4pm to finalize the SkyDive build.";
+  const sampleText = "Meet at 4pm to finalize the SkyDive notes.";
   const [caretIndex, setCaretIndex] = useState<number>(18);
   const [isGliding, setIsGliding] = useState(false);
   const dragStartRef = useRef<{ x: number; moved: number } | null>(null);
@@ -187,16 +267,6 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
     if (drawerSort === "recent") return ALL_DRAWER_APPS_RECENT;
     return [];
   }, [drawerSort]);
-
-  const handleCopy = (id: string, text: string) => {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(text).catch(() => {});
-    }
-    setCopiedId(id);
-    setTimeout(() => {
-      setCopiedId((prev) => (prev === id ? null : prev));
-    }, 1800);
-  };
 
   useEffect(() => {
     const root = pageRef.current;
@@ -336,10 +406,10 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => scrollToSection("apk-build")}
+              onClick={() => scrollToSection("security")}
               className="hover:text-[#171717] transition-colors whitespace-nowrap"
             >
-              APK Build
+              Android App
             </button>
           </nav>
 
@@ -373,30 +443,40 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
             </h1>
 
             <p className="sd-hero-reveal text-[16px] md:text-[17px] leading-[1.6] text-[#525252] max-w-[48ch]">
-              SkyDive strips away home-screen noise into a fast, hardware-accelerated APK
-              with a resizable cursor-glide keypad, grouped app drawer, TipTap quick notes,
-              and plug-and-play AI routing.
+              SkyDive strips away home-screen noise into a fast, hardware-accelerated
+              Android launcher with a resizable cursor-glide keypad, grouped app drawer,
+              TipTap quick notes, and multi-provider AI routing.
             </p>
 
-            <div className="sd-hero-reveal pt-2 flex flex-wrap items-center gap-4">
+            <div className="sd-hero-reveal pt-2 flex flex-wrap items-center gap-3.5">
+              <button
+                type="button"
+                onClick={handleDownloadApk}
+                disabled={apkBusy}
+                className="px-6 py-3 rounded-full bg-[#171717] text-[#FFFFFF] text-[13.5px] font-semibold hover:bg-[#000000] transition-colors flex items-center gap-2 whitespace-nowrap disabled:opacity-70"
+              >
+                <Download className="w-4 h-4" />
+                <span>
+                  {apkBusy
+                    ? "Checking build..."
+                    : apkMeta.available && apkMeta.sizeBytes
+                      ? `Download APK (${(apkMeta.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`
+                      : "Download APK"}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={onLaunchPreview}
-                className="px-6 py-3 rounded-full bg-[#171717] text-[#FFFFFF] text-[13.5px] font-semibold hover:bg-[#000000] transition-colors flex items-center gap-2 whitespace-nowrap"
+                className="px-5 py-3 rounded-full bg-[#FFFFFF] text-[#171717] border border-[#D4D4D4] text-[13.5px] font-semibold hover:border-[#171717] transition-colors flex items-center gap-1.5 whitespace-nowrap"
               >
                 <span>Open Live Preview</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
-
-              <button
-                type="button"
-                onClick={() => scrollToSection("apk-build")}
-                className="px-2 py-2 text-[13.5px] font-semibold text-[#171717] border-b border-[#171717] hover:text-[#525252] hover:border-[#525252] transition-colors flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Build APK on GitHub</span>
-              </button>
             </div>
+            {apkNotice && (
+              <p className="text-[12.5px] text-[#525252]">{apkNotice}</p>
+            )}
 
             <div className="sd-hero-reveal pt-6 border-t border-[#E5E5E5] grid grid-cols-3 gap-6 max-w-[440px]">
               <div>
@@ -583,19 +663,22 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
                       {group.title}
                     </p>
                     <div className="grid grid-cols-4 gap-3">
-                      {group.apps.map((appName) => (
-                        <div
-                          key={appName}
-                          className="flex flex-col items-center text-center gap-1.5"
-                        >
-                          <div className="w-10 h-10 rounded-xl bg-[#171717] text-[#FFFFFF] flex items-center justify-center font-mono text-[12px] font-semibold">
-                            {appName.slice(0, 2).toUpperCase()}
+                      {group.apps.map((appName) => {
+                        const Icon = APP_ICON_MAP[appName] ?? Smartphone;
+                        return (
+                          <div
+                            key={appName}
+                            className="flex flex-col items-center text-center gap-1.5"
+                          >
+                            <div className="w-11 h-11 rounded-2xl bg-[#171717] text-[#FFFFFF] flex items-center justify-center">
+                              <Icon className="w-5 h-5" />
+                            </div>
+                            <span className="text-[11.5px] text-[#262626] truncate w-full">
+                              {appName}
+                            </span>
                           </div>
-                          <span className="text-[11.5px] text-[#262626] truncate w-full">
-                            {appName}
-                          </span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 ))}
@@ -611,19 +694,22 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
                       : "Recently Opened"}
                 </p>
                 <div className="grid grid-cols-4 gap-x-3 gap-y-5">
-                  {sortedFlatApps.map((appName) => (
-                    <div
-                      key={appName}
-                      className="flex flex-col items-center text-center gap-1.5"
-                    >
-                      <div className="w-10 h-10 rounded-xl bg-[#171717] text-[#FFFFFF] flex items-center justify-center font-mono text-[12px] font-semibold">
-                        {appName.slice(0, 2).toUpperCase()}
+                  {sortedFlatApps.map((appName) => {
+                    const Icon = APP_ICON_MAP[appName] ?? Smartphone;
+                    return (
+                      <div
+                        key={appName}
+                        className="flex flex-col items-center text-center gap-1.5"
+                      >
+                        <div className="w-11 h-11 rounded-2xl bg-[#171717] text-[#FFFFFF] flex items-center justify-center">
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <span className="text-[11.5px] text-[#262626] truncate w-full">
+                          {appName}
+                        </span>
                       </div>
-                      <span className="text-[11.5px] text-[#262626] truncate w-full">
-                        {appName}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -779,8 +865,8 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
                     {provider.capability}
                   </p>
                 </div>
-                <p className="mt-5 font-mono text-[11px] text-[#D4D4D4]">
-                  {provider.envKey}
+                <p className="mt-5 font-mono text-[11px] uppercase tracking-[0.12em] text-[#A3A3A3]">
+                  {provider.role}
                 </p>
               </div>
             ))}
@@ -788,149 +874,49 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
         </div>
       </section>
 
-      {/* GitHub APK Build & Persistent Signing Section */}
+      {/* Privacy & Native Android Architecture Section */}
       <section
-        id="apk-build"
+        id="security"
         className="sd-scroll-section bg-[#F5F5F5] border-b border-[#E5E5E5]"
       >
         <div className="max-w-[1240px] mx-auto px-5 md:px-10 py-16 md:py-24">
-          <div className="sd-reveal-item grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            <div className="lg:col-span-5 space-y-5">
-              <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#737373]">
-                05 · GitHub Actions APK
+          <div className="sd-reveal-item grid grid-cols-1 lg:grid-cols-12 gap-6 items-end mb-12">
+            <div className="lg:col-span-7">
+              <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#737373] mb-3">
+                05 · Privacy &amp; Craft
               </p>
               <h2
                 style={{ textWrap: "balance" }}
                 className="text-[clamp(1.9rem,3.2vw,2.75rem)] font-bold leading-[1.08] tracking-[-0.03em] text-[#171717]"
               >
-                Push to GitHub. Download your signed SkyDive APK.
+                Engineered for speed, privacy, and everyday reliability.
               </h2>
-              <p className="text-[15px] leading-[1.6] text-[#525252]">
-                Once you connect this project to GitHub using the inline GitHub action in
-                chat, every push to <span className="font-mono text-[#171717]">main</span>{" "}
-                runs the included workflow and publishes{" "}
-                <span className="font-mono text-[#171717]">skydive-apk</span> under the
-                Actions tab.
-              </p>
-
-              <div className="pt-2 space-y-4 border-t border-[#D4D4D4] text-[13.5px] text-[#262626]">
-                <div className="flex items-start gap-3">
-                  <span className="font-mono text-[12px] font-semibold text-[#737373] mt-0.5">
-                    01
-                  </span>
-                  <p>
-                    Without signing secrets, GitHub builds a ready-to-install{" "}
-                    <span className="font-mono">skydive-debug.apk</span>.
-                  </p>
-                </div>
-                <div className="flex items-start gap-3">
-                  <span className="font-mono text-[12px] font-semibold text-[#737373] mt-0.5">
-                    02
-                  </span>
-                  <p>
-                    Generate a keystore once locally with alias{" "}
-                    <span className="font-mono">skydive</span> to lock a persistent
-                    SHA-256 fingerprint across all future updates.
-                  </p>
-                </div>
-                <div className="flex items-start gap-3">
-                  <span className="font-mono text-[12px] font-semibold text-[#737373] mt-0.5">
-                    03
-                  </span>
-                  <p>
-                    Add the 4 secrets in GitHub Settings so Actions outputs{" "}
-                    <span className="font-mono">skydive-release.apk</span> automatically.
-                  </p>
-                </div>
-              </div>
             </div>
+            <p className="lg:col-span-5 text-[14.5px] leading-[1.6] text-[#525252]">
+              SkyDive keeps its Android footprint lean and respectful of your device—your
+              data, preferences, and app activity stay firmly under your control.
+            </p>
+          </div>
 
-            <div className="lg:col-span-7 space-y-4">
-              {/* Step 1: keytool */}
-              <div className="rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] overflow-hidden">
-                <div className="px-5 py-3 border-b border-[#E5E5E5] flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[#171717]">
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Generate persistent keystore (run once locally)</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy("keytool", KEYTOOL_CMD)}
-                    className="flex items-center gap-1.5 text-[11.5px] font-mono text-[#525252] hover:text-[#171717]"
-                  >
-                    {copiedId === "keytool" ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        Copy
-                      </>
-                    )}
-                  </button>
+          <div className="sd-reveal-item grid grid-cols-1 md:grid-cols-3 border-t border-l border-[#E5E5E5] bg-[#FFFFFF]">
+            {SECURITY_PILLARS.map(({ title, description, Icon }) => (
+              <div
+                key={title}
+                className="p-7 border-r border-b border-[#E5E5E5] flex flex-col justify-between gap-6"
+              >
+                <div className="w-10 h-10 rounded-xl bg-[#171717] text-[#FFFFFF] flex items-center justify-center">
+                  <Icon className="w-4.5 h-4.5" />
                 </div>
-                <pre className="p-4 bg-[#171717] text-[#E5E5E5] font-mono text-[12px] leading-relaxed overflow-x-auto">
-                  <code>{KEYTOOL_CMD}</code>
-                </pre>
-              </div>
-
-              {/* Step 2: Base64 encoding */}
-              <div className="rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] overflow-hidden">
-                <div className="px-5 py-3 border-b border-[#E5E5E5] flex items-center justify-between">
-                  <span className="text-[12.5px] font-semibold text-[#171717]">
-                    Encode keystore for GitHub Secrets
-                  </span>
-                  <div className="flex items-center gap-4 text-[11.5px] font-mono text-[#525252]">
-                    <button
-                      type="button"
-                      onClick={() => handleCopy("b64-unix", BASE64_UNIX_CMD)}
-                      className="hover:text-[#171717]"
-                    >
-                      {copiedId === "b64-unix" ? "Copied" : "Copy macOS/Linux"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy("b64-win", BASE64_WIN_CMD)}
-                      className="hover:text-[#171717]"
-                    >
-                      {copiedId === "b64-win" ? "Copied" : "Copy PowerShell"}
-                    </button>
-                  </div>
-                </div>
-                <div className="divide-y divide-[#E5E5E5] font-mono text-[11.5px]">
-                  <div className="px-5 py-3 text-[#262626] overflow-x-auto">
-                    <span className="text-[#737373] mr-2">macOS / Linux</span>
-                    <code>{BASE64_UNIX_CMD}</code>
-                  </div>
-                  <div className="px-5 py-3 text-[#262626] overflow-x-auto">
-                    <span className="text-[#737373] mr-2">PowerShell</span>
-                    <code>{BASE64_WIN_CMD}</code>
-                  </div>
+                <div className="space-y-2">
+                  <h3 className="text-[17px] font-semibold tracking-tight text-[#171717]">
+                    {title}
+                  </h3>
+                  <p className="text-[13.5px] leading-[1.6] text-[#525252]">
+                    {description}
+                  </p>
                 </div>
               </div>
-
-              {/* Step 3: Secret names table */}
-              <div className="rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] overflow-hidden">
-                <div className="px-5 py-3 border-b border-[#E5E5E5] text-[12.5px] font-semibold text-[#171717]">
-                  GitHub Repository Secrets (Settings → Secrets → Actions)
-                </div>
-                <div className="divide-y divide-[#E5E5E5]">
-                  {SIGNING_SECRETS.map((sec) => (
-                    <div
-                      key={sec.name}
-                      className="px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
-                    >
-                      <code className="font-mono text-[11.5px] font-semibold text-[#171717]">
-                        {sec.name}
-                      </code>
-                      <span className="text-[#737373] text-[12px]">{sec.value}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       </section>
@@ -943,22 +929,33 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
               style={{ textWrap: "balance" }}
               className="text-[clamp(1.7rem,3vw,2.4rem)] font-bold tracking-[-0.03em] text-[#171717]"
             >
-              Test the interactive launcher right here in your browser.
+              Experience SkyDive right here in your browser.
             </h2>
             <p className="text-[14.5px] text-[#525252]">
               Explore Minimal Focus, Classic Split, TipTap Quick Notes, Artifact Studio,
-              and keypad sizing before pushing to GitHub.
+              and the customizable cursor-glide keypad.
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onLaunchPreview}
-            className="shrink-0 self-start md:self-auto px-7 py-3.5 rounded-full bg-[#171717] text-[#FFFFFF] text-[14px] font-semibold hover:bg-[#000000] transition-colors flex items-center gap-2 whitespace-nowrap"
-          >
-            <span>Open Live Preview</span>
-            <ArrowUpRight className="w-4 h-4" />
-          </button>
+          <div className="flex flex-wrap items-center gap-3 shrink-0 self-start md:self-auto">
+            <button
+              type="button"
+              onClick={handleDownloadApk}
+              disabled={apkBusy}
+              className="px-6 py-3.5 rounded-full bg-[#171717] text-[#FFFFFF] text-[14px] font-semibold hover:bg-[#000000] transition-colors flex items-center gap-2 whitespace-nowrap disabled:opacity-70"
+            >
+              <Download className="w-4 h-4" />
+              <span>Download APK</span>
+            </button>
+            <button
+              type="button"
+              onClick={onLaunchPreview}
+              className="px-6 py-3.5 rounded-full bg-[#FFFFFF] text-[#171717] border border-[#D4D4D4] text-[14px] font-semibold hover:border-[#171717] transition-colors flex items-center gap-2 whitespace-nowrap"
+            >
+              <span>Open Live Preview</span>
+              <ArrowUpRight className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </section>
 
@@ -974,10 +971,10 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
           <div className="flex items-center gap-5">
             <button
               type="button"
-              onClick={() => scrollToSection("apk-build")}
+              onClick={() => scrollToSection("security")}
               className="hover:text-[#171717] transition-colors"
             >
-              APK Signing
+              Privacy &amp; Craft
             </button>
             <button
               type="button"

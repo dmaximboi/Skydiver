@@ -1465,6 +1465,124 @@ async function startServer() {
     }
   });
 
+  // Server-side proxy for downloading the latest SkyDive APK release.
+  // Keeps private repository names and tokens strictly off the client.
+  const fetchLatestApkAsset = async () => {
+    const repo = (process.env.GITHUB_REPO || "").trim();
+    if (!repo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+      return { configured: false as const, asset: null, tag: null };
+    }
+
+    const headers: Record<string, string> = {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "SkyDive-Server/1.0",
+    };
+    const token = (process.env.GITHUB_TOKEN || "").trim();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const relRes = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+      headers,
+    });
+    if (!relRes.ok) {
+      return { configured: true as const, asset: null, tag: null };
+    }
+
+    const relData = (await relRes.json()) as {
+      tag_name?: string;
+      assets?: Array<{
+        id: number;
+        name: string;
+        size: number;
+        url: string;
+        browser_download_url: string;
+      }>;
+    };
+    const assets = relData.assets ?? [];
+    const preferred =
+      assets.find((a) => a.name.toLowerCase().endsWith("-release.apk")) ||
+      assets.find((a) => a.name.toLowerCase().endsWith(".apk")) ||
+      null;
+
+    return {
+      configured: true as const,
+      asset: preferred,
+      tag: relData.tag_name || null,
+    };
+  };
+
+  app.get("/api/apk/latest", async (_req, res) => {
+    try {
+      const result = await fetchLatestApkAsset();
+      if (!result.configured || !result.asset) {
+        res.json({ available: false });
+        return;
+      }
+      res.json({
+        available: true,
+        fileName: "SkyDive.apk",
+        version: result.tag || "latest",
+        sizeBytes: result.asset.size,
+        downloadUrl: "/api/apk/download",
+      });
+    } catch {
+      res.json({ available: false });
+    }
+  });
+
+  app.get("/api/apk/download", async (_req, res) => {
+    try {
+      const result = await fetchLatestApkAsset();
+      if (!result.configured || !result.asset) {
+        res.status(404).json({
+          error: "The SkyDive Android build is not published yet.",
+        });
+        return;
+      }
+
+      const token = (process.env.GITHUB_TOKEN || "").trim();
+      const assetHeaders: Record<string, string> = {
+        Accept: "application/octet-stream",
+        "User-Agent": "SkyDive-Server/1.0",
+      };
+      if (token) {
+        assetHeaders.Authorization = `Bearer ${token}`;
+      }
+
+      const targetUrl = token ? result.asset.url : result.asset.browser_download_url;
+      const fileRes = await fetch(targetUrl, {
+        headers: assetHeaders,
+        redirect: "follow",
+      });
+
+      if (!fileRes.ok || !fileRes.body) {
+        res.status(502).json({ error: "Unable to retrieve the APK file right now." });
+        return;
+      }
+
+      res.setHeader("Content-Type", "application/vnd.android.package-archive");
+      res.setHeader("Content-Disposition", 'attachment; filename="SkyDive.apk"');
+      if (result.asset.size > 0) {
+        res.setHeader("Content-Length", String(result.asset.size));
+      }
+
+      const reader = fileRes.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(Buffer.from(value));
+      }
+      res.end();
+    } catch {
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Download failed. Please try again later." });
+      } else {
+        res.end();
+      }
+    }
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
