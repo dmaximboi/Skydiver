@@ -1506,26 +1506,6 @@ export default function App() {
     registerIncomingFiles(res.files);
   };
 
-  const handleSimulateNewFile = () => {
-    const demoId = `sim-${Date.now()}`;
-    const demoFile: IndexedFileMetadata = {
-      id: demoId,
-      name: `Project_Report_${new Date().getMinutes()}.md`,
-      extension: "md",
-      mimeType: "text/markdown",
-      sizeBytes: 18_420,
-      createdAt: `Today, ${formatShortTime()}`,
-      updatedAt: `Today, ${formatShortTime()}`,
-      uri: `content://downloads/Project_Report_${new Date().getMinutes()}.md`,
-      sourceFolder: "Downloads",
-      category: "downloads",
-      origin: "indexed",
-      summaryText:
-        "Simulated download metadata item. Upload or grant a real device folder to summarize live PDF, DOCX, XLSX, or PPTX documents without duplication.",
-    };
-    registerIncomingFiles([demoFile]);
-  };
-
   const handleHomeAiSubmit = () => {
     const prompt = aiInput.trim();
     if (!prompt) return;
@@ -2174,7 +2154,6 @@ export default function App() {
               setNewFileEvents([]);
               setArtifactHistory([]);
             }}
-            onSimulateNewFile={handleSimulateNewFile}
             onEventAction={(ev, action) => {
               if (action === "dismiss") {
                 setNewFileEvents((prev) =>
