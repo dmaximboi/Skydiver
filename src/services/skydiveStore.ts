@@ -134,13 +134,13 @@ export const DEFAULT_SETTINGS: SkyDiveSettings = {
   voiceRate: 1.0,
   voiceVolume: 0.9,
   permissions: {
-    camera: true,
-    microphone: true,
-    contacts: true,
-    notifications: true,
-    location: true,
-    calendar: true,
-    accessibility: true,
+    camera: false,
+    microphone: false,
+    contacts: false,
+    notifications: false,
+    location: false,
+    calendar: false,
+    accessibility: false,
   },
 };
 
@@ -177,6 +177,22 @@ export function loadFromStorage<T>(key: keyof typeof STORAGE_KEYS, fallback: T):
     const raw = localStorage.getItem(STORAGE_KEYS[key]);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as T;
+    if (key === "settings" && !localStorage.getItem("skydive_permission_consent_v1")) {
+      localStorage.setItem("skydive_permission_consent_v1", "1");
+      const oldSettings = parsed as SkyDiveSettings;
+      return {
+        ...oldSettings,
+        permissions: {
+          camera: false,
+          microphone: false,
+          contacts: false,
+          notifications: false,
+          location: false,
+          calendar: false,
+          accessibility: false,
+        },
+      } as T;
+    }
     // Remove the original first-run showcase records without touching user-created data.
     const demoIds: Partial<Record<keyof typeof STORAGE_KEYS, string[]>> = {
       notes: ["note-1", "note-2"],
