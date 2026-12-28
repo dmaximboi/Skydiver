@@ -139,6 +139,7 @@ export default function App() {
       : { width: 390, height: 844 }
   );
   const [screen, setScreen] = useState<LauncherScreen>("home");
+  const [showStartup, setShowStartup] = useState(true);
   const [settingsInitialTab, setSettingsInitialTab] = useState<string>("general");
   const [homePage, setHomePage] = useState<HomePageId>("home");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -150,6 +151,11 @@ export default function App() {
     if (isNativeApk || params.get("view") === "launcher") return false;
     return true;
   });
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setShowStartup(false), 2200);
+    return () => window.clearTimeout(timeout);
+  }, []);
 
   const isLandscape = viewport.width > viewport.height && viewport.width >= 520;
   const isShortLandscape = isLandscape && viewport.height < 560;
@@ -2416,6 +2422,37 @@ export default function App() {
           >
             Apps
           </button>
+        </div>
+      )}
+      {showStartup && (
+        <div className="fixed inset-0 z-[100] bg-[#090909] text-white flex flex-col items-center justify-center px-6 py-10 animate-in fade-in duration-300">
+          <div className="w-16 h-16 rounded-[22px] border border-white/20 bg-white text-black flex items-center justify-center text-[30px] font-black shadow-2xl">S</div>
+          <h1 className="mt-5 text-[25px] font-semibold tracking-[0.18em]">SKYDIVE</h1>
+          <p className="mt-2 text-[11px] text-white/55 tracking-[0.2em] uppercase">Your phone. One intelligent space.</p>
+          <div className="grid grid-cols-2 gap-3 w-full max-w-[340px] mt-10">
+            <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-3">
+              <div className="h-16 rounded-xl bg-gradient-to-br from-white/25 to-white/5 p-2 flex flex-col justify-between"><span className="text-[8px]">Good afternoon</span><span className="text-[17px] font-semibold">12:28</span></div>
+              <p className="mt-2 text-[11px] font-semibold">Home launcher</p>
+              <p className="text-[9px] text-white/45">Your apps and quick actions</p>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-3">
+              <div className="h-16 rounded-xl bg-white/10 p-2 grid grid-cols-2 gap-1"><span className="rounded bg-white/20"/><span className="rounded bg-white/10"/><span className="rounded bg-white/10"/><span className="rounded bg-white/20"/></div>
+              <p className="mt-2 text-[11px] font-semibold">Gallery</p>
+              <p className="text-[9px] text-white/45">Your selected media</p>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-3">
+              <div className="h-16 rounded-xl bg-white/10 p-2 flex flex-col gap-1"><span className="h-2 w-2/3 rounded bg-white/40"/><span className="h-2 w-full rounded bg-white/15"/><span className="h-2 w-4/5 rounded bg-white/15"/></div>
+              <p className="mt-2 text-[11px] font-semibold">Artifact Studio</p>
+              <p className="text-[9px] text-white/45">Create and manage files</p>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-white/[0.06] p-3">
+              <div className="h-16 rounded-xl bg-white/10 p-2 flex items-center justify-center"><span className="w-9 h-9 rounded-full border border-white/50 flex items-center justify-center text-lg">◉</span></div>
+              <p className="mt-2 text-[11px] font-semibold">AI voice</p>
+              <p className="text-[9px] text-white/45">Speak, listen and respond</p>
+            </div>
+          </div>
+          <div className="mt-10 w-36 h-1 rounded-full bg-white/15 overflow-hidden"><div className="h-full w-1/2 rounded-full bg-white animate-pulse"/></div>
+          <p className="mt-3 text-[10px] text-white/40">Preparing your launcher…</p>
         </div>
       )}
     </div>
