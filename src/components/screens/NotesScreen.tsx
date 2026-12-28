@@ -5,6 +5,8 @@ import { startSpeechCapture, type SpeechRecognitionHandle } from "../../services
 
 interface NotesScreenProps {
   notes: SkyDiveNote[];
+  microphonePermitted: boolean;
+  onEnableMicrophone: () => void;
   onBack: () => void;
   onAddNote: (note: Omit<SkyDiveNote, "id" | "updatedAt">) => void;
   onUpdateNote: (id: string, updates: Partial<SkyDiveNote>) => void;
@@ -15,6 +17,8 @@ interface NotesScreenProps {
 
 export const NotesScreen: React.FC<NotesScreenProps> = ({
   notes,
+  microphonePermitted,
+  onEnableMicrophone,
   onBack,
   onAddNote,
   onUpdateNote,
@@ -45,6 +49,11 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
   }, []);
 
   const startVoiceNote = async () => {
+    if (!microphonePermitted) {
+      setVoiceStatus("Enable Microphone in Settings > Privacy before recording a voice note.");
+      onEnableMicrophone();
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setVoiceStatus("Audio recording is not supported in this device WebView.");
       return;
