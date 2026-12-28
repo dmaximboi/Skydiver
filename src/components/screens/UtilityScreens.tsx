@@ -96,11 +96,16 @@ export const CameraScreen: React.FC<{
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
     setCapturedImage(dataUrl);
-    const link = document.createElement("a");
-    link.href = dataUrl;
-    link.download = `skydive-photo-${new Date().toISOString().replace(/[:.]/g, "-")}.jpg`;
-    link.click();
-    setStatus("Photo captured and saved through the browser download flow.");
+    const fileName = "skydive-photo-" + new Date().toISOString().replace(/[:.]/g, "-") + ".jpg";
+    const base64 = dataUrl.split(",")[1] || "";
+    const saved = window.NativeLauncher?.saveFile?.(base64, fileName, "image/jpeg") ?? false;
+    if (!saved) {
+      const link = document.createElement("a");
+      link.href = dataUrl;
+      link.download = fileName;
+      link.click();
+    }
+    setStatus(saved ? "Photo saved to your device Downloads." : "Photo prepared. Your browser will handle the download.");
   };
 
   return (
