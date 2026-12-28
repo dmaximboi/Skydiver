@@ -115,11 +115,13 @@ import { apiUrl } from "./services/apiUrl";
 import {
   composeNativeSms,
   dialNativeNumber,
+  getInstalledDeviceApps,
   getNativeBatteryLevel,
   getNativeContacts,
   getNativeNotifications,
   hasNativeContactsPermission,
   hasNativeNotificationAccess,
+  launchInstalledApp,
   openNativeIntent,
   requestNativeContactsPermission,
 } from "./services/nativeBridge";
@@ -646,6 +648,25 @@ export default function App() {
           setIsPlayingMusic(true);
           appendLog("play_music", "MEDIA_CONTROL", true, track.title);
           executed.push({ name: call.name, summary: `Playing: ${track.title}` });
+        } else if (call.name === "list_installed_apps") {
+          const installed = getInstalledDeviceApps();
+          const summary = installed.length
+            ? installed.map((app) => app.label + " (" + app.packageName + ")").join(", ")
+            : "No launcher-visible Android apps were returned. This may be a browser preview or package visibility is restricted.";
+          appendLog("list_installed_apps", "PACKAGE_QUERY", true, installed.length + " launcher-visible apps");
+          executed.push({ name: call.name, summary });
+        } else if (call.name === "open_installed_app") {
+          const packageName = String(args.packageName || "").trim();
+          const installed = getInstalledDeviceApps();
+          const app = installed.find((item) => item.packageName === packageName);
+          const opened = Boolean(app && launchInstalledApp(packageName));
+          appendLog("open_installed_app", "PACKAGE_INTENT", opened, packageName || "missing package");
+          executed.push({
+            name: call.name,
+            summary: opened
+              ? "Opened " + app!.label + "."
+              : "Could not open that app. It is not in the installed-app list or Android refused the launch.",
+          });
         } else if (call.name === "open_app") {
           const target = String(args.target || "").toLowerCase();
           if (
@@ -655,6 +676,8 @@ export default function App() {
             target === "playstore"
           ) {
             setGoogleSheet(target as GoogleShortcutId);
+            appendLog("open_app", "PACKAGE_INTENT", false, target + " awaiting user confirmation");
+            executed.push({ name: call.name, summary: "Prepared " + target + " launch. Confirm it in the launcher dialog." });
           } else if (
             target === "gallery" ||
             target === "notes" ||
@@ -665,10 +688,12 @@ export default function App() {
             target === "settings"
           ) {
             setScreen(target as LauncherScreen);
-          }
-          appendLog("open_app", "PACKAGE_INTENT", true, target);
-          executed.push({ name: call.name, summary: `Opened ${target}` });
-        } else if (call.name === "search_web") {
+            appendLog("open_app", "INTERNAL_NAVIGATION", true, target);
+            executed.push({ name: call.name, summary: "Opened SkyDive " + target + "." });
+          } else {
+            appendLog("open_app", "INTERNAL_NAVIGATION", false, target || "missing target");
+            executed.push({ name: call.name, summary: "Unsupported or unavailable app target: " + (target || "empty target") + "." });
+          }        } else if (call.name === "search_web") {
           const q = String(args.query || "");
           setSearchQuery(q);
           setSubmittedSearch(q);
