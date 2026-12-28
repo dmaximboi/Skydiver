@@ -25,6 +25,7 @@ import type {
   PlannedToolCall,
   SkyDiveArtifact,
   SkyDiveConversation,
+  SkyDiveContact,
   SkyDiveNote,
   SkyDiveNotificationItem,
   SkyDiveSettings,
