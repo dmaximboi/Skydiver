@@ -34,7 +34,6 @@ import type {
   WeatherData,
 } from "./types/skydive";
 import {
-  CONTACTS_LIST,
   DEFAULT_KEYPAD_LAYOUT,
   DEFAULT_SETTINGS,
   DEFAULT_WALLPAPER_FRAMING,
@@ -113,6 +112,13 @@ import {
 import { SensorToolsDrawer } from "./components/DesktopCompanionPanel";
 import { SkyDiveLandingPage } from "./components/landing/SkyDiveLandingPage";
 import { apiUrl } from "./services/apiUrl";
+import {
+  getNativeContacts,
+  getNativeNotifications,
+  hasNativeContactsPermission,
+  hasNativeNotificationAccess,
+  requestNativeContactsPermission,
+} from "./services/nativeBridge";
 
 function formatShortTime(d = new Date()): string {
   return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -191,6 +197,36 @@ export default function App() {
   const [notifications, setNotifications] = useState<SkyDiveNotificationItem[]>(() =>
     loadFromStorage("notifications", INITIAL_NOTIFICATIONS)
   );
+  const [deviceContacts, setDeviceContacts] = useState<SkyDiveContact[]>(() => getNativeContacts());
+  const [contactsAccessGranted, setContactsAccessGranted] = useState(() => hasNativeContactsPermission());
+
+  useEffect(() => {
+    const refreshContacts = () => {
+      setContactsAccessGranted(hasNativeContactsPermission());
+      setDeviceContacts(getNativeContacts());
+    };
+    window.addEventListener("skydive-contacts-changed", refreshContacts);
+    refreshContacts();
+    return () => window.removeEventListener("skydive-contacts-changed", refreshContacts);
+  }, []);
+
+  useEffect(() => {
+    const refreshNotifications = () => {
+      if (!hasNativeNotificationAccess()) return;
+      const nativeItems = getNativeNotifications();
+      setNotifications(nativeItems.map((item) => ({
+        id: item.id,
+        app: item.app,
+        title: item.title || item.app,
+        body: item.body,
+        time: new Date(item.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+        unread: item.unread,
+      })));
+    };
+    refreshNotifications();
+    const interval = window.setInterval(refreshNotifications, 5000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   const [activeConvId, setActiveConvId] = useState<string>(
     () => conversations[0]?.id || "conv-1"
@@ -2052,22 +2088,17 @@ export default function App() {
 
         {screen === "call" && (
           <CallScreen
-            contacts={CONTACTS_LIST}
-            contactsPermitted={settings.permissions.contacts}
+            contacts={deviceContacts}
+            contactsPermitted={contactsAccessGranted}
             initialQuery={callQuery}
-            onGrantPermission={() =>
-              setSettings((prev) => ({
-                ...prev,
-                permissions: { ...prev.permissions, contacts: true },
-              }))
-            }
+            onGrantPermission={() => { requestNativeContactsPermission(); }}
             onBack={() => setScreen("home")}
           />
         )}
 
         {screen === "message" && (
           <MessageScreen
-            contacts={CONTACTS_LIST}
+            contacts={deviceContacts}
             initialRecipient={messageDraft.recipient}
             initialBody={messageDraft.body}
             onBack={() => setScreen("home")}
