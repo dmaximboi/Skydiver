@@ -265,6 +265,8 @@ export default function App() {
   const [isAiBusy, setIsAiBusy] = useState(false);
   const [isAiListening, setIsAiListening] = useState(false);
   const aiMicRef = useRef<SpeechRecognitionHandle | null>(null);
+  const voiceTranscriptRef = useRef("");
+  const autoVoiceResponseRef = useRef(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearchListening, setIsSearchListening] = useState(false);
@@ -1135,7 +1137,7 @@ export default function App() {
   );
 
   const handleRunPrompt = useCallback(
-    async (rawText: string, targetConvId?: string) => {
+    async (rawText: string, targetConvId?: string, voiceResponse = false) => {
       const text = rawText.trim();
       if (!text || isAiBusy) return;
 
@@ -1308,7 +1310,7 @@ export default function App() {
         }, 1100);
 
         speakSkyDiveResponse(replyText, {
-          enabled: settings.voiceEnabled,
+          enabled: settings.voiceEnabled || voiceResponse,
           rate: settings.voiceRate,
           volume: settings.voiceVolume,
         });
@@ -1574,9 +1576,15 @@ export default function App() {
     }
     setIsAiListening(true);
     setEyeState("listening");
+    voiceTranscriptRef.current = "";
+    autoVoiceResponseRef.current = true;
     aiMicRef.current = startSpeechCapture({
-      onTranscript: (text) => setAiInput(text),
+      onTranscript: (text) => {
+        voiceTranscriptRef.current = text;
+        setAiInput(text);
+      },
       onError: (msg) => {
+        autoVoiceResponseRef.current = false;
         setLiveTask({
           id: `mic-${Date.now()}`,
           title: "Voice Input",
@@ -1591,8 +1599,15 @@ export default function App() {
       onEnd: () => {
         setIsAiListening(false);
         setEyeState((curr) => (curr === "listening" ? "idle" : curr));
+        const transcript = voiceTranscriptRef.current.trim();
+        const shouldSend = autoVoiceResponseRef.current;
+        autoVoiceResponseRef.current = false;
+        if (shouldSend && transcript) {
+          setAiInput("");
+          handleRunPrompt(transcript, undefined, true);
+        }
       },
-    });
+    });;
   };
 
   const toggleSearchMic = () => {
