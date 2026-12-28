@@ -38,6 +38,9 @@ interface SkyDiveLandingPageProps {
   onLaunchPreview: () => void;
 }
 
+const APK_URL =
+  "https://github.com/dmaximboi/Skydiver/releases/latest/download/SkyDive.apk";
+
 const APP_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Notes: FileText,
   Tasks: CheckSquare,
@@ -199,56 +202,6 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
   const pageRef = useRef<HTMLDivElement | null>(null);
   const [drawerSort, setDrawerSort] = useState<DrawerSortMode>("groups");
   const [activeWallpaperId, setActiveWallpaperId] = useState<string>("lake");
-  const [apkBusy, setApkBusy] = useState(false);
-  const [apkNotice, setApkNotice] = useState<string | null>(null);
-  const [apkMeta, setApkMeta] = useState<{
-    available: boolean;
-    sizeBytes?: number;
-  }>({ available: false });
-
-  useEffect(() => {
-    let active = true;
-    fetch("/api/apk/latest")
-      .then((r) => (r.ok ? r.json() : { available: false }))
-      .then((data: { available?: boolean; sizeBytes?: number }) => {
-        if (active && data.available) {
-          setApkMeta({ available: true, sizeBytes: data.sizeBytes });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const handleDownloadApk = async () => {
-    if (apkBusy) return;
-    setApkNotice(null);
-    setApkBusy(true);
-    try {
-      const res = await fetch("/api/apk/latest");
-      const data = (await res.json().catch(() => ({ available: false }))) as {
-        available?: boolean;
-        downloadUrl?: string;
-        error?: string;
-      };
-      if (data.available && data.downloadUrl) {
-        const a = document.createElement("a");
-        a.href = data.downloadUrl;
-        a.download = "SkyDive.apk";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      } else {
-        setApkNotice(data.error || "APK download unavailable.");
-      }
-    } catch {
-      setApkNotice("APK download unavailable.");
-    } finally {
-      setApkBusy(false);
-    }
-  };
-
   // Interactive cursor-glide keypad preview state
   const sampleText = "Meet at 4pm to finalize the SkyDive notes.";
   const [caretIndex, setCaretIndex] = useState<number>(18);
@@ -448,21 +401,13 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
             </p>
 
             <div className="sd-hero-reveal pt-2 flex flex-wrap items-center gap-3.5">
-              <button
-                type="button"
-                onClick={handleDownloadApk}
-                disabled={apkBusy}
-                className="px-6 py-3 rounded-full bg-[#171717] text-[#FFFFFF] text-[13.5px] font-semibold hover:bg-[#000000] transition-colors flex items-center gap-2 whitespace-nowrap disabled:opacity-70"
+              <a
+                href={APK_URL}
+                className="px-6 py-3 rounded-full bg-[#171717] text-[#FFFFFF] text-[13.5px] font-semibold hover:bg-[#000000] transition-colors flex items-center gap-2 whitespace-nowrap"
               >
                 <Download className="w-4 h-4" />
-                <span>
-                  {apkBusy
-                    ? "Checking build..."
-                    : apkMeta.available && apkMeta.sizeBytes
-                      ? `Download APK (${(apkMeta.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`
-                      : "Download APK"}
-                </span>
-              </button>
+                <span>Download APK</span>
+              </a>
 
               <button
                 type="button"
@@ -473,9 +418,6 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
-            {apkNotice && (
-              <p className="text-[12.5px] text-[#525252]">{apkNotice}</p>
-            )}
 
             <div className="sd-hero-reveal pt-6 border-t border-[#E5E5E5] grid grid-cols-3 gap-6 max-w-[440px]">
               <div>
@@ -937,15 +879,13 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0 self-start md:self-auto">
-            <button
-              type="button"
-              onClick={handleDownloadApk}
-              disabled={apkBusy}
-              className="px-6 py-3.5 rounded-full bg-[#171717] text-[#FFFFFF] text-[14px] font-semibold hover:bg-[#000000] transition-colors flex items-center gap-2 whitespace-nowrap disabled:opacity-70"
+            <a
+              href={APK_URL}
+              className="px-6 py-3.5 rounded-full bg-[#171717] text-[#FFFFFF] text-[14px] font-semibold hover:bg-[#000000] transition-colors flex items-center gap-2 whitespace-nowrap"
             >
               <Download className="w-4 h-4" />
               <span>Download APK</span>
-            </button>
+            </a>
             <button
               type="button"
               onClick={onLaunchPreview}

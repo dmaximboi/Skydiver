@@ -27,7 +27,7 @@ To keep the exact same SHA-256 signing fingerprint across every future APK updat
    - `SKYDIVE_KEY_ALIAS` — `skydive`
    - `SKYDIVE_KEY_PASSWORD` — your key password
 
-If those secrets are not configured yet, GitHub Actions still builds and uploads a working `skydive-debug.apk`. Once configured, it automatically builds a signed `skydive-release.apk` with your persistent hash key and prints the SHA-256 fingerprint in the workflow summary.
+If those secrets are not configured yet, GitHub Actions still builds and uploads a working `SkyDive.apk`. Once configured, it automatically builds a release-signed `SkyDive.apk` with your persistent hash key and prints the SHA-256 fingerprint in the workflow summary.
 
 ## Local Build
 1. Build the web bundle from the project root:
