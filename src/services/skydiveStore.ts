@@ -176,7 +176,19 @@ export function loadFromStorage<T>(key: keyof typeof STORAGE_KEYS, fallback: T):
   try {
     const raw = localStorage.getItem(STORAGE_KEYS[key]);
     if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    const parsed = JSON.parse(raw) as T;
+    // Remove the original first-run showcase records without touching user-created data.
+    const demoIds: Partial<Record<keyof typeof STORAGE_KEYS, string[]>> = {
+      notes: ["note-1", "note-2"],
+      tasks: ["task-1", "task-2", "task-3"],
+      conversations: ["conv-1"],
+      notifications: ["notif-1", "notif-2", "notif-3", "notif-4"],
+    };
+    const blocked = demoIds[key] ?? [];
+    if (blocked.length && Array.isArray(parsed)) {
+      return parsed.filter((item) => !blocked.includes(String((item as { id?: string }).id))) as T;
+    }
+    return parsed;
   } catch {
     return fallback;
   }
