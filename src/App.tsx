@@ -1,0 +1,2385 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Battery,
+  Wifi,
+  Signal,
+  ChevronLeft,
+  Circle,
+  MapPin,
+  X,
+} from "lucide-react";
+import type {
+  ActionExecutionLog,
+  AIProviderId,
+  ArtifactEditSnapshot,
+  ArtifactExtension,
+  EyeState,
+  FileMonitoringConfig,
+  GoogleShortcutId,
+  IndexedFileMetadata,
+  LauncherScreen,
+  LiveTaskNotification,
+  MusicTrack,
+  NewFileDetectionEvent,
+  PermittedFolderEntry,
+  PlannedToolCall,
+  SkyDiveArtifact,
+  SkyDiveConversation,
+  SkyDiveNote,
+  SkyDiveNotificationItem,
+  SkyDiveSettings,
+  SkyDiveTask,
+  WallpaperId,
+  LauncherLayoutId,
+  WeatherData,
+} from "./types/skydive";
+import {
+  CONTACTS_LIST,
+  DEFAULT_KEYPAD_LAYOUT,
+  DEFAULT_SETTINGS,
+  DEFAULT_WALLPAPER_FRAMING,
+  INITIAL_CONVERSATIONS,
+  INITIAL_GALLERY_PHOTOS,
+  INITIAL_NOTES,
+  INITIAL_NOTIFICATIONS,
+  INITIAL_TASKS,
+  loadFromStorage,
+  RECENT_MUSIC_TRACKS,
+  saveToStorage,
+  WALLPAPER_OPTIONS,
+} from "./services/skydiveStore";
+import { sendSkyDivePrompt } from "./services/aiService";
+import {
+  speakSkyDiveResponse,
+  startSpeechCapture,
+  type SpeechRecognitionHandle,
+} from "./services/speechManager";
+import {
+  buildArtifactUri,
+  createArtifactRecord,
+  exportArtifactFile,
+  loadArtifactFolders,
+  loadArtifactHistory,
+  loadArtifacts,
+  sanitizeFileName,
+  sanitizeFolderName,
+  saveArtifactFolders,
+  saveArtifactHistory,
+  saveArtifacts,
+  shareArtifactFile,
+} from "./services/ArtifactManager";
+import {
+  clearLiveFileHandles,
+  indexBrowserFileList,
+  indexDirectoryWithFileSystemAccess,
+  loadIndexedFiles,
+  loadPermittedFolders,
+  mergeArtifactsIntoFileIndex,
+  saveIndexedFiles,
+  savePermittedFolders,
+} from "./services/FileIndexService";
+import {
+  createNewFileEvent,
+  loadMonitoringConfig,
+  loadNewFileEvents,
+  saveMonitoringConfig,
+  saveNewFileEvents,
+  shouldNotifyForFile,
+} from "./services/FileMonitoringService";
+import { SkyDiveHomeScreen } from "./components/home/SkyDiveHomeScreen";
+import { MinimalFocusLauncher } from "./components/home/MinimalFocusLauncher";
+import { HomeSwipePager, type HomePageId } from "./components/home/HomeSwipePager";
+import { DiscoveryPage } from "./components/home/DiscoveryPage";
+import { AllAppsPage } from "./components/home/AllAppsPage";
+import { SkyDiveMenu } from "./components/home/SkyDiveMenu";
+import { NotesScreen } from "./components/screens/NotesScreen";
+import { TasksScreen } from "./components/screens/TasksScreen";
+import { ConversationsScreen } from "./components/screens/ConversationsScreen";
+import { GalleryScreen } from "./components/screens/GalleryScreen";
+import { CallScreen } from "./components/screens/CallScreen";
+import { MessageScreen } from "./components/screens/MessageScreen";
+import { SettingsScreen } from "./components/screens/SettingsScreen";
+import { ThemeScreen } from "./components/screens/ThemeScreen";
+import {
+  AppDrawerScreen,
+  CameraScreen,
+  GoogleShortcutSheet,
+} from "./components/screens/UtilityScreens";
+import { ArtifactStudioScreen } from "./components/studio/ArtifactStudioScreen";
+import {
+  PhoneIntelligenceScreen,
+  type PhoneIntelTab,
+} from "./components/intelligence/PhoneIntelligenceScreen";
+import { SensorToolsDrawer } from "./components/DesktopCompanionPanel";
+import { SkyDiveLandingPage } from "./components/landing/SkyDiveLandingPage";
+
+function formatShortTime(d = new Date()): string {
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function clamp(v: number, min = -1, max = 1): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+export default function App() {
+  const [now, setNow] = useState<Date>(() => new Date());
+  const [viewport, setViewport] = useState<{ width: number; height: number }>(() =>
+    typeof window !== "undefined"
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : { width: 390, height: 844 }
+  );
+  const [screen, setScreen] = useState<LauncherScreen>("home");
+  const [settingsInitialTab, setSettingsInitialTab] = useState<string>("general");
+  const [homePage, setHomePage] = useState<HomePageId>("home");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [sensorToolsOpen, setSensorToolsOpen] = useState(false);
+  const [showLanding, setShowLanding] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    const isNativeApk = Boolean((window as { NativeLauncher?: unknown }).NativeLauncher);
+    const params = new URLSearchParams(window.location.search);
+    if (isNativeApk || params.get("view") === "launcher") return false;
+    return true;
+  });
+
+  const isLandscape = viewport.width > viewport.height && viewport.width >= 520;
+  const isShortLandscape = isLandscape && viewport.height < 560;
+
+  useEffect(() => {
+    const updateSize = () =>
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener("resize", updateSize);
+    window.addEventListener("orientationchange", updateSize);
+    return () => {
+      window.removeEventListener("resize", updateSize);
+      window.removeEventListener("orientationchange", updateSize);
+    };
+  }, []);
+
+  const [settings, setSettings] = useState<SkyDiveSettings>(() => {
+    const loaded = loadFromStorage("settings", DEFAULT_SETTINGS);
+    return {
+      ...DEFAULT_SETTINGS,
+      ...loaded,
+      launcherLayout: loaded.launcherLayout ?? "minimal",
+      keypadLayout: {
+        ...DEFAULT_KEYPAD_LAYOUT,
+        ...(loaded.keypadLayout ?? {}),
+      },
+      wallpaperFraming: {
+        ...DEFAULT_WALLPAPER_FRAMING,
+        ...(loaded.wallpaperFraming ?? {}),
+      },
+    };
+  });
+  const [quickNoteHtml, setQuickNoteHtml] = useState<string>(() =>
+    loadFromStorage<string>("quickNote", "")
+  );
+  const [quickNoteText, setQuickNoteText] = useState<string>(() => {
+    const raw = loadFromStorage<string>("quickNote", "");
+    return raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  });
+  const [notes, setNotes] = useState<SkyDiveNote[]>(() =>
+    loadFromStorage("notes", INITIAL_NOTES)
+  );
+  const [tasks, setTasks] = useState<SkyDiveTask[]>(() =>
+    loadFromStorage("tasks", INITIAL_TASKS)
+  );
+  const [conversations, setConversations] = useState<SkyDiveConversation[]>(() =>
+    loadFromStorage("conversations", INITIAL_CONVERSATIONS)
+  );
+  const [notifications, setNotifications] = useState<SkyDiveNotificationItem[]>(() =>
+    loadFromStorage("notifications", INITIAL_NOTIFICATIONS)
+  );
+
+  const [activeConvId, setActiveConvId] = useState<string>(
+    () => conversations[0]?.id || "conv-1"
+  );
+
+  // Weather via location
+  const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [weatherLoading, setWeatherLoading] = useState(false);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
+  const [weatherModalOpen, setWeatherModalOpen] = useState(false);
+  const [cityInput, setCityInput] = useState(settings.weatherCity || "");
+
+  // Assistant eyes: cursor sensitivity + compensatory device-tilt stabilization
+  const [eyeState, setEyeState] = useState<EyeState>("idle");
+  const [cursorGaze, setCursorGaze] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
+  const [deviceTilt, setDeviceTilt] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
+  const phoneFrameRef = useRef<HTMLDivElement | null>(null);
+
+  // Compensate for phone tilt (phone tilts left => eyes look right to keep watching user)
+  const effectiveGaze = {
+    x: clamp(cursorGaze.x * 0.5 - deviceTilt.x * 0.95),
+    y: clamp(cursorGaze.y * 0.5 - deviceTilt.y * 0.95),
+  };
+
+  // Inputs & Voice capture
+  const [aiInput, setAiInput] = useState("");
+  const [isAiBusy, setIsAiBusy] = useState(false);
+  const [isAiListening, setIsAiListening] = useState(false);
+  const aiMicRef = useRef<SpeechRecognitionHandle | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isSearchListening, setIsSearchListening] = useState(false);
+  const searchMicRef = useRef<SpeechRecognitionHandle | null>(null);
+  const [submittedSearch, setSubmittedSearch] = useState<string | null>(null);
+
+  // Deep-link screen params
+  const [galleryQuery, setGalleryQuery] = useState("");
+  const [callQuery, setCallQuery] = useState("");
+  const [messageDraft, setMessageDraft] = useState<{
+    recipient: string;
+    body: string;
+  }>({ recipient: "", body: "" });
+  const [googleSheet, setGoogleSheet] = useState<GoogleShortcutId | null>(null);
+
+  // Artifact Studio + Phone Intelligence state
+  const [artifactFolders, setArtifactFolders] = useState<string[]>(() =>
+    loadArtifactFolders()
+  );
+  const [artifacts, setArtifacts] = useState<SkyDiveArtifact[]>(() => loadArtifacts());
+  const [activeArtifactId, setActiveArtifactId] = useState<string>(
+    () => artifacts[0]?.id || ""
+  );
+  const [studioMode, setStudioMode] = useState<"editor" | "preview">("editor");
+  const [artifactHistory, setArtifactHistory] = useState<ArtifactEditSnapshot[]>(() =>
+    loadArtifactHistory()
+  );
+
+  const [externalIndexedFiles, setExternalIndexedFiles] = useState<
+    IndexedFileMetadata[]
+  >(() => loadIndexedFiles());
+  const [permittedFolders, setPermittedFolders] = useState<PermittedFolderEntry[]>(
+    () => loadPermittedFolders()
+  );
+  const [monitoringConfig, setMonitoringConfig] = useState<FileMonitoringConfig>(
+    () => loadMonitoringConfig()
+  );
+  const [newFileEvents, setNewFileEvents] = useState<NewFileDetectionEvent[]>(
+    () => loadNewFileEvents()
+  );
+  const [phoneIntelTab, setPhoneIntelTab] = useState<PhoneIntelTab>("explorer");
+  const [phoneIntelQuery, setPhoneIntelQuery] = useState("");
+  const [phoneIntelCategory, setPhoneIntelCategory] = useState("all");
+  const [pendingSummarizeTarget, setPendingSummarizeTarget] = useState<{
+    file: IndexedFileMetadata;
+    question?: string;
+  } | null>(null);
+
+  const indexedFiles = React.useMemo(
+    () => mergeArtifactsIntoFileIndex(externalIndexedFiles, artifacts),
+    [artifacts, externalIndexedFiles]
+  );
+
+  // Live Task Notification & Media Playback
+  const [liveTask, setLiveTask] = useState<LiveTaskNotification | null>(null);
+  const cancelledTaskRef = useRef(false);
+  const [executionLogs, setExecutionLogs] = useState<ActionExecutionLog[]>([]);
+  const [activeTrack, setActiveTrack] = useState<MusicTrack | null>(null);
+  const [isPlayingMusic, setIsPlayingMusic] = useState(false);
+
+  // Persist changes
+  useEffect(() => saveToStorage("settings", settings), [settings]);
+  useEffect(() => saveToStorage("quickNote", quickNoteHtml), [quickNoteHtml]);
+  useEffect(() => saveToStorage("notes", notes), [notes]);
+  useEffect(() => saveToStorage("tasks", tasks), [tasks]);
+  useEffect(() => saveToStorage("conversations", conversations), [conversations]);
+  useEffect(() => saveToStorage("notifications", notifications), [notifications]);
+  useEffect(() => saveArtifacts(artifacts), [artifacts]);
+  useEffect(() => saveArtifactFolders(artifactFolders), [artifactFolders]);
+  useEffect(() => saveArtifactHistory(artifactHistory), [artifactHistory]);
+  useEffect(() => saveIndexedFiles(externalIndexedFiles), [externalIndexedFiles]);
+  useEffect(() => savePermittedFolders(permittedFolders), [permittedFolders]);
+  useEffect(() => saveMonitoringConfig(monitoringConfig), [monitoringConfig]);
+  useEffect(() => saveNewFileEvents(newFileEvents), [newFileEvents]);
+
+  // Live clock
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Fetch weather using coordinates or city
+  const fetchWeatherByCoords = useCallback(async (lat: number, lon: number) => {
+    setWeatherLoading(true);
+    setWeatherError(null);
+    try {
+      const res = await fetch(`/api/weather?lat=${lat}&lon=${lon}`);
+      const data = (await res.json()) as WeatherData & { error?: string };
+      if (!res.ok) throw new Error(data.error || "Weather unavailable");
+      setWeather(data);
+    } catch (err) {
+      setWeatherError(
+        err instanceof Error ? err.message : "Failed to load weather."
+      );
+    } finally {
+      setWeatherLoading(false);
+    }
+  }, []);
+
+  const fetchWeatherByCity = useCallback(async (city: string) => {
+    const trimmed = city.trim();
+    if (!trimmed) return;
+    setWeatherLoading(true);
+    setWeatherError(null);
+    try {
+      const res = await fetch(
+        `/api/weather?city=${encodeURIComponent(trimmed)}`
+      );
+      const data = (await res.json()) as WeatherData & { error?: string };
+      if (!res.ok) throw new Error(data.error || "City weather unavailable");
+      setWeather(data);
+      setSettings((prev) => ({ ...prev, weatherCity: data.locationLabel }));
+    } catch (err) {
+      setWeatherError(
+        err instanceof Error ? err.message : "Failed to load city weather."
+      );
+    } finally {
+      setWeatherLoading(false);
+    }
+  }, []);
+
+  const requestDeviceWeather = useCallback(() => {
+    if (!settings.permissions.location) {
+      setWeatherError("Location permission is disabled in Settings.");
+      return;
+    }
+    if (!("geolocation" in navigator)) {
+      setWeatherError("Geolocation is not supported in this browser.");
+      return;
+    }
+    setWeatherLoading(true);
+    setWeatherError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        fetchWeatherByCoords(pos.coords.latitude, pos.coords.longitude);
+      },
+      () => {
+        setWeatherLoading(false);
+        setWeatherError(
+          "Location access blocked or unavailable. Enter a city below."
+        );
+      },
+      { timeout: 6000 }
+    );
+  }, [fetchWeatherByCoords, settings.permissions.location]);
+
+  // Initial location-based weather lookup
+  useEffect(() => {
+    if (settings.weatherCity) {
+      fetchWeatherByCity(settings.weatherCity);
+    } else if (settings.permissions.location && "geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => fetchWeatherByCoords(pos.coords.latitude, pos.coords.longitude),
+        () => {
+          // Silent on initial mount if user hasn't granted location yet
+        },
+        { timeout: 5000 }
+      );
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Real mobile orientation sensor: tilting device feeds deviceTilt directly
+  useEffect(() => {
+    const handleOrientation = (event: DeviceOrientationEvent) => {
+      if (event.gamma === null || event.beta === null) return;
+      const tiltX = clamp(event.gamma / 30);
+      const tiltY = clamp((event.beta - 35) / 30);
+      setDeviceTilt({ x: tiltX, y: tiltY });
+    };
+    window.addEventListener("deviceorientation", handleOrientation);
+    return () => window.removeEventListener("deviceorientation", handleOrientation);
+  }, []);
+
+  const triggerShake = useCallback(() => {
+    setEyeState("shake");
+    setTimeout(() => {
+      setEyeState((prev) => (prev === "shake" ? "idle" : prev));
+    }, 650);
+  }, []);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!phoneFrameRef.current || eyeState === "shake") return;
+    const rect = phoneFrameRef.current.getBoundingClientRect();
+    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+    setCursorGaze({
+      x: clamp(nx),
+      y: clamp(ny),
+    });
+  };
+
+  const appendLog = useCallback(
+    (action: string, permissionChecked: string, allowed: boolean, detail: string) => {
+      setExecutionLogs((prev) => [
+        {
+          id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: formatShortTime(),
+          action,
+          permissionChecked,
+          allowed,
+          detail,
+        },
+        ...prev,
+      ]);
+    },
+    []
+  );
+
+  const ensureFolderRegistered = useCallback((folderPath: string) => {
+    const clean = sanitizeFolderName(folderPath);
+    setArtifactFolders((prev) =>
+      prev.includes(clean) ? prev : [...prev, clean]
+    );
+  }, []);
+
+  // Execute AI-planned tool calls safely through SkyDive permission gate
+  const executePlannedTools = useCallback(
+    async (
+      toolCalls: PlannedToolCall[],
+      taskId: string
+    ): Promise<Array<{ name: string; summary: string }>> => {
+      const executed: Array<{ name: string; summary: string }> = [];
+
+      for (let i = 0; i < toolCalls.length; i++) {
+        if (cancelledTaskRef.current) break;
+        const call = toolCalls[i];
+        const args = call.arguments || {};
+        const progress = Math.round(50 + ((i + 1) / toolCalls.length) * 45);
+
+        if (call.name === "create_note") {
+          const title = String(args.title || "Note");
+          const content = String(args.content || "");
+          const pinned = Boolean(args.pinned);
+          setLiveTask((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: "Running",
+                  description: `Saving note "${title}"...`,
+                  progress,
+                }
+              : null
+          );
+          setNotes((prev) => [
+            {
+              id: `note-${Date.now()}-${i}`,
+              title,
+              content,
+              pinned,
+              source: "ai",
+              category: "Assistant",
+              updatedAt: "Just now",
+            },
+            ...prev,
+          ]);
+          appendLog("create_note", "Local Storage", true, title);
+          executed.push({ name: call.name, summary: `Saved note: ${title}` });
+        } else if (call.name === "create_task") {
+          const title = String(args.title || "New Task");
+          const description = String(args.description || "");
+          const dueLabel = String(args.dueLabel || "Tomorrow");
+          setLiveTask((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: "Running",
+                  description: `Creating task "${title}"...`,
+                  progress,
+                }
+              : null
+          );
+          setTasks((prev) => [
+            {
+              id: `task-${Date.now()}-${i}`,
+              title,
+              description,
+              completed: false,
+              dueLabel,
+              source: "ai",
+              createdAt: "Just now",
+            },
+            ...prev,
+          ]);
+          appendLog("create_task", "Local Storage", true, `${title} (${dueLabel})`);
+          executed.push({ name: call.name, summary: `Added task: ${title}` });
+        } else if (call.name === "complete_task") {
+          const q = String(args.titleQuery || "").toLowerCase();
+          setTasks((prev) =>
+            prev.map((t) =>
+              t.title.toLowerCase().includes(q) ? { ...t, completed: true } : t
+            )
+          );
+          appendLog("complete_task", "Local Storage", true, q);
+          executed.push({ name: call.name, summary: `Completed task matching "${q}"` });
+        } else if (call.name === "open_camera") {
+          if (!settings.permissions.camera) {
+            setLiveTask((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: "Waiting for permission",
+                    error: "Camera permission is disabled in Settings > Permissions.",
+                    progress: 70,
+                  }
+                : null
+            );
+            appendLog("open_camera", "CAMERA", false, "Permission denied");
+            executed.push({ name: call.name, summary: "Camera blocked (permission)" });
+          } else {
+            setLiveTask((prev) =>
+              prev
+                ? { ...prev, status: "Running", description: "Opening camera...", progress }
+                : null
+            );
+            setScreen("camera");
+            appendLog("open_camera", "CAMERA", true, "Launched CameraX preview");
+            executed.push({ name: call.name, summary: "Opened Camera" });
+          }
+        } else if (call.name === "search_gallery") {
+          const q = String(args.query || "");
+          setGalleryQuery(q);
+          setScreen("gallery");
+          appendLog("search_gallery", "READ_MEDIA_IMAGES", true, q);
+          executed.push({ name: call.name, summary: `Gallery search: "${q}"` });
+        } else if (call.name === "draft_message") {
+          const recipient = String(args.recipient || "");
+          const body = String(args.body || "");
+          setMessageDraft({ recipient, body });
+          setScreen("message");
+          appendLog("draft_message", "CONTACTS", true, recipient || "Draft");
+          executed.push({ name: call.name, summary: "Drafted message in Message" });
+        } else if (call.name === "call_contact") {
+          const contactName = String(args.contactName || "");
+          setCallQuery(contactName);
+          setScreen("call");
+          appendLog(
+            "call_contact",
+            "READ_CONTACTS",
+            settings.permissions.contacts,
+            contactName
+          );
+          executed.push({ name: call.name, summary: `Opened Call for ${contactName}` });
+        } else if (call.name === "play_music") {
+          const query = String(args.query || "").toLowerCase();
+          const track =
+            RECENT_MUSIC_TRACKS.find((t) =>
+              t.title.toLowerCase().includes(query)
+            ) || RECENT_MUSIC_TRACKS[0];
+          setLiveTask((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: "Running",
+                  description: `Playing "${track.title}"...`,
+                  progress,
+                }
+              : null
+          );
+          setActiveTrack(track);
+          setIsPlayingMusic(true);
+          appendLog("play_music", "MEDIA_CONTROL", true, track.title);
+          executed.push({ name: call.name, summary: `Playing: ${track.title}` });
+        } else if (call.name === "open_app") {
+          const target = String(args.target || "").toLowerCase();
+          if (
+            target === "gmail" ||
+            target === "calendar" ||
+            target === "location" ||
+            target === "playstore"
+          ) {
+            setGoogleSheet(target as GoogleShortcutId);
+          } else if (
+            target === "gallery" ||
+            target === "notes" ||
+            target === "conversations" ||
+            target === "tasks" ||
+            target === "call" ||
+            target === "message" ||
+            target === "settings"
+          ) {
+            setScreen(target as LauncherScreen);
+          }
+          appendLog("open_app", "PACKAGE_INTENT", true, target);
+          executed.push({ name: call.name, summary: `Opened ${target}` });
+        } else if (call.name === "search_web") {
+          const q = String(args.query || "");
+          setSearchQuery(q);
+          setSubmittedSearch(q);
+          appendLog("search_web", "INTERNET", true, q);
+          executed.push({ name: call.name, summary: `Prepared web search: "${q}"` });
+        } else if (call.name === "create_document") {
+          const title = String(args.title || "Document");
+          const rawFmt = String(args.format || "docx").toLowerCase();
+          const fmt = (
+            ["docx", "pdf", "txt", "md", "html"].includes(rawFmt) ? rawFmt : "docx"
+          ) as ArtifactExtension;
+          const folder = String(args.folder || "Documents");
+          const content = String(args.content || "");
+          const created = createArtifactRecord({
+            name: title,
+            extension: fmt,
+            folder,
+            content,
+            conversationId: activeConvId,
+            origin: "skydive-ai",
+          });
+          setArtifacts((prev) => [created, ...prev]);
+          ensureFolderRegistered(created.folder);
+          setActiveArtifactId(created.id);
+          setStudioMode("preview");
+          setScreen("artifactStudio");
+          appendLog("create_document", "ARTIFACT_STUDIO", true, created.name);
+          executed.push({
+            name: call.name,
+            summary: `Created ${created.name} in ${created.folder}`,
+          });
+        } else if (call.name === "create_spreadsheet") {
+          const fileName = String(args.fileName || "Sheet.xlsx");
+          const rawFmt = String(args.format || "xlsx").toLowerCase();
+          const fmt: ArtifactExtension = rawFmt === "csv" ? "csv" : "xlsx";
+          const folder = String(args.folder || "Spreadsheets");
+          const content = String(args.csvRows || "Column A,Column B\nValue 1,Value 2");
+          const created = createArtifactRecord({
+            name: fileName,
+            extension: fmt,
+            folder,
+            content,
+            conversationId: activeConvId,
+            origin: "skydive-ai",
+          });
+          setArtifacts((prev) => [created, ...prev]);
+          ensureFolderRegistered(created.folder);
+          setActiveArtifactId(created.id);
+          setStudioMode("preview");
+          setScreen("artifactStudio");
+          appendLog("create_spreadsheet", "ARTIFACT_STUDIO", true, created.name);
+          executed.push({
+            name: call.name,
+            summary: `Created spreadsheet ${created.name}`,
+          });
+        } else if (call.name === "create_presentation") {
+          const fileName = String(args.fileName || "Deck.pptx");
+          const title = String(args.title || "Presentation");
+          const folder = String(args.folder || "Presentations");
+          const slidesMarkdown = String(
+            args.slidesMarkdown || `# ${title}\n- Overview`
+          );
+          const created = createArtifactRecord({
+            name: fileName,
+            extension: "pptx",
+            folder,
+            content: slidesMarkdown,
+            conversationId: activeConvId,
+            origin: "skydive-ai",
+          });
+          setArtifacts((prev) => [created, ...prev]);
+          ensureFolderRegistered(created.folder);
+          setActiveArtifactId(created.id);
+          setStudioMode("preview");
+          setScreen("artifactStudio");
+          appendLog("create_presentation", "ARTIFACT_STUDIO", true, created.name);
+          executed.push({
+            name: call.name,
+            summary: `Created presentation ${created.name}`,
+          });
+        } else if (call.name === "create_web_project") {
+          const projectName = String(args.projectName || "WebApp");
+          const targetFolder = `Web Projects/${projectName}`;
+          const htmlArt = createArtifactRecord({
+            name: "index.html",
+            extension: "html",
+            folder: targetFolder,
+            content: String(args.html || "<h1>Hello World</h1>"),
+            conversationId: activeConvId,
+            origin: "skydive-ai",
+          });
+          const cssArt = createArtifactRecord({
+            name: "styles.css",
+            extension: "css",
+            folder: targetFolder,
+            content: String(args.css || "body { font-family: sans-serif; }"),
+            conversationId: activeConvId,
+            origin: "skydive-ai",
+          });
+          const jsArt = createArtifactRecord({
+            name: "app.js",
+            extension: "js",
+            folder: targetFolder,
+            content: String(args.js || ""),
+            conversationId: activeConvId,
+            origin: "skydive-ai",
+          });
+          setArtifacts((prev) => [htmlArt, cssArt, jsArt, ...prev]);
+          ensureFolderRegistered(targetFolder);
+          setActiveArtifactId(htmlArt.id);
+          setStudioMode("preview");
+          setScreen("artifactStudio");
+          appendLog("create_web_project", "ARTIFACT_STUDIO", true, projectName);
+          executed.push({
+            name: call.name,
+            summary: `Created web project "${projectName}" (HTML/CSS/JS)`,
+          });
+        } else if (call.name === "create_file") {
+          const fileName = String(args.fileName || "untitled.txt");
+          const folder = String(args.folder || "Documents");
+          const content = String(args.content || "");
+          const created = createArtifactRecord({
+            name: fileName,
+            folder,
+            content,
+            conversationId: activeConvId,
+            origin: "skydive-ai",
+          });
+          setArtifacts((prev) => [created, ...prev]);
+          ensureFolderRegistered(created.folder);
+          setActiveArtifactId(created.id);
+          setStudioMode("editor");
+          setScreen("artifactStudio");
+          appendLog("create_file", "ARTIFACT_STUDIO", true, created.name);
+          executed.push({
+            name: call.name,
+            summary: `Created ${created.name}`,
+          });
+        } else if (call.name === "read_file") {
+          const q = String(args.fileNameOrUri || "").toLowerCase();
+          const match = artifacts.find(
+            (a) => a.name.toLowerCase() === q || a.uri.toLowerCase() === q || a.name.toLowerCase().includes(q)
+          );
+          if (match) {
+            setActiveArtifactId(match.id);
+            setStudioMode("editor");
+            setScreen("artifactStudio");
+          }
+          appendLog("read_file", "ARTIFACT_STUDIO", Boolean(match), q);
+          executed.push({
+            name: call.name,
+            summary: match ? `Opened ${match.name}` : `File "${q}" not found in Studio`,
+          });
+        } else if (call.name === "edit_file") {
+          const q = String(args.fileNameOrUri || "").toLowerCase();
+          const newContent = String(args.newContent || "");
+          const changeSummary = String(args.changeSummary || "AI targeted update");
+          const match = artifacts.find(
+            (a) => a.name.toLowerCase() === q || a.uri.toLowerCase() === q || a.name.toLowerCase().includes(q)
+          );
+          if (match) {
+            const snap: ArtifactEditSnapshot = {
+              id: `snap-${Date.now()}`,
+              artifactId: match.id,
+              timestamp: formatShortTime(),
+              summary: changeSummary,
+              previousName: match.name,
+              previousContent: match.content,
+              previousStructuredData: match.structuredData,
+            };
+            setArtifactHistory((prev) => [snap, ...prev]);
+            setArtifacts((prev) =>
+              prev.map((a) =>
+                a.id === match.id
+                  ? {
+                      ...a,
+                      content: newContent,
+                      sizeBytes: new Blob([newContent]).size,
+                      updatedAt: `Today, ${formatShortTime()}`,
+                    }
+                  : a
+              )
+            );
+            setActiveArtifactId(match.id);
+            setStudioMode("editor");
+            setScreen("artifactStudio");
+          }
+          appendLog("edit_file", "ARTIFACT_STUDIO", Boolean(match), changeSummary);
+          executed.push({
+            name: call.name,
+            summary: match ? `Updated ${match.name}: ${changeSummary}` : `Target "${q}" not found`,
+          });
+        } else if (call.name === "list_files") {
+          setScreen("artifactStudio");
+          appendLog("list_files", "ARTIFACT_STUDIO", true, String(args.folder || "All"));
+          executed.push({ name: call.name, summary: "Opened Artifact Studio Explorer" });
+        } else if (call.name === "rename_file") {
+          const q = String(args.currentNameOrUri || "").toLowerCase();
+          const newName = String(args.newName || "");
+          const match = artifacts.find(
+            (a) => a.name.toLowerCase() === q || a.uri.toLowerCase() === q || a.name.toLowerCase().includes(q)
+          );
+          if (match && newName) {
+            const { fileName, extension } = sanitizeFileName(newName, match.extension);
+            setArtifacts((prev) =>
+              prev.map((a) =>
+                a.id === match.id
+                  ? {
+                      ...a,
+                      name: fileName,
+                      extension,
+                      uri: buildArtifactUri(a.folder, fileName),
+                      updatedAt: `Today, ${formatShortTime()}`,
+                    }
+                  : a
+              )
+            );
+          }
+          appendLog("rename_file", "ARTIFACT_STUDIO", Boolean(match), newName);
+          executed.push({
+            name: call.name,
+            summary: match ? `Renamed ${match.name} -> ${newName}` : `File "${q}" not found`,
+          });
+        } else if (call.name === "preview_file") {
+          const q = String(args.fileNameOrUri || "").toLowerCase();
+          const match = artifacts.find(
+            (a) => a.name.toLowerCase() === q || a.uri.toLowerCase() === q || a.name.toLowerCase().includes(q)
+          );
+          if (match) setActiveArtifactId(match.id);
+          setStudioMode("preview");
+          setScreen("artifactStudio");
+          appendLog("preview_file", "ARTIFACT_STUDIO", true, q);
+          executed.push({ name: call.name, summary: `Previewing ${match?.name || q}` });
+        } else if (call.name === "open_in_editor") {
+          const q = String(args.fileNameOrUri || "").toLowerCase();
+          const match = artifacts.find(
+            (a) => a.name.toLowerCase() === q || a.uri.toLowerCase() === q || a.name.toLowerCase().includes(q)
+          );
+          if (match) setActiveArtifactId(match.id);
+          setStudioMode("editor");
+          setScreen("artifactStudio");
+          appendLog("open_in_editor", "ARTIFACT_STUDIO", true, q);
+          executed.push({ name: call.name, summary: `Opened ${match?.name || q} in Monaco` });
+        } else if (call.name === "export_file") {
+          const q = String(args.fileNameOrUri || "").toLowerCase();
+          const match = artifacts.find(
+            (a) => a.name.toLowerCase() === q || a.uri.toLowerCase() === q || a.name.toLowerCase().includes(q)
+          );
+          if (match) {
+            await exportArtifactFile(match);
+          }
+          appendLog("export_file", "ARTIFACT_STUDIO", Boolean(match), q);
+          executed.push({
+            name: call.name,
+            summary: match ? `Exported ${match.name}` : `File "${q}" not found`,
+          });
+        } else if (call.name === "share_file") {
+          const q = String(args.fileNameOrUri || "").toLowerCase();
+          const match = artifacts.find(
+            (a) => a.name.toLowerCase() === q || a.uri.toLowerCase() === q || a.name.toLowerCase().includes(q)
+          );
+          if (match) {
+            await shareArtifactFile(match);
+          }
+          appendLog("share_file", "ACTION_SEND", Boolean(match), q);
+          executed.push({
+            name: call.name,
+            summary: match ? `Triggered share for ${match.name}` : `File "${q}" not found`,
+          });
+        } else if (call.name === "search_files") {
+          setPhoneIntelTab("explorer");
+          setPhoneIntelQuery(String(args.query || ""));
+          setPhoneIntelCategory(String(args.category || "all").toLowerCase());
+          setScreen("phoneIntelligence");
+          appendLog("search_files", "SAF_METADATA_INDEX", true, String(args.query || "all"));
+          executed.push({ name: call.name, summary: "Opened File Explorer" });
+        } else if (call.name === "summarize_file") {
+          const q = String(args.fileNameOrUri || "").toLowerCase();
+          const match = indexedFiles.find(
+            (f) => f.name.toLowerCase() === q || f.name.toLowerCase().includes(q)
+          );
+          setPhoneIntelTab("explorer");
+          setPhoneIntelQuery(match ? match.name : q);
+          if (match) {
+            setPendingSummarizeTarget({
+              file: match,
+              question: typeof args.question === "string" ? args.question : undefined,
+            });
+          }
+          setScreen("phoneIntelligence");
+          appendLog("summarize_file", "SAF_READ_ON_DEMAND", Boolean(match), q);
+          executed.push({
+            name: call.name,
+            summary: match ? `Prepared summary for ${match.name}` : `Opened File Explorer for "${q}"`,
+          });
+        } else if (call.name === "get_storage_overview") {
+          setPhoneIntelTab("storage");
+          setScreen("phoneIntelligence");
+          appendLog("get_storage_overview", "STORAGE_STATS", true, "Opened storage view");
+          executed.push({ name: call.name, summary: "Opened Storage & Memory Overview" });
+        } else if (call.name === "list_new_files") {
+          setPhoneIntelTab("awareness");
+          setScreen("phoneIntelligence");
+          appendLog("list_new_files", "FILE_MONITOR", true, "Opened awareness monitor");
+          executed.push({ name: call.name, summary: "Opened File Awareness Monitor" });
+        } else if (call.name === "read_news") {
+          setPhoneIntelTab("news");
+          setPhoneIntelQuery(String(args.category || ""));
+          setScreen("phoneIntelligence");
+          appendLog("read_news", "INTERNET_RSS", true, String(args.category || "all"));
+          executed.push({ name: call.name, summary: "Opened News Reader" });
+        } else if (call.name === "switch_theme_layout") {
+          const layoutRaw = String(args.layout || "").toLowerCase();
+          const nextLayout: LauncherLayoutId =
+            layoutRaw === "classic" ? "classic" : "minimal";
+          setSettings((prev) => ({ ...prev, launcherLayout: nextLayout }));
+          setScreen("home");
+          setHomePage("home");
+          appendLog("switch_theme_layout", "LAUNCHER_THEME", true, nextLayout);
+          executed.push({
+            name: call.name,
+            summary: `Switched launcher to ${nextLayout === "minimal" ? "Minimal Focus" : "Classic Split"}`,
+          });
+        } else if (call.name === "change_wallpaper") {
+          const wpId = String(args.wallpaperId || "") as WallpaperId;
+          const match = WALLPAPER_OPTIONS.find((w) => w.id === wpId);
+          if (match) {
+            setSettings((prev) => ({ ...prev, wallpaperId: match.id }));
+            appendLog("change_wallpaper", "LAUNCHER_THEME", true, match.name);
+            executed.push({ name: call.name, summary: `Wallpaper set to ${match.name}` });
+          } else {
+            executed.push({ name: call.name, summary: `Unknown wallpaper "${wpId}"` });
+          }
+        } else if (call.name === "adjust_wallpaper_framing") {
+          setSettings((prev) => {
+            const cur = prev.wallpaperFraming ?? DEFAULT_WALLPAPER_FRAMING;
+            return {
+              ...prev,
+              wallpaperFraming: {
+                fit:
+                  args.fit === "contain" || args.fit === "cover"
+                    ? args.fit
+                    : cur.fit,
+                zoom:
+                  typeof args.zoom === "number"
+                    ? Math.max(0.6, Math.min(2.4, args.zoom))
+                    : cur.zoom,
+                posX:
+                  typeof args.posX === "number"
+                    ? Math.max(0, Math.min(100, args.posX))
+                    : cur.posX,
+                posY:
+                  typeof args.posY === "number"
+                    ? Math.max(0, Math.min(100, args.posY))
+                    : cur.posY,
+              },
+            };
+          });
+          appendLog("adjust_wallpaper_framing", "LAUNCHER_THEME", true, "Updated framing");
+          executed.push({ name: call.name, summary: "Adjusted wallpaper fit/zoom/position" });
+        } else if (call.name === "adjust_keypad_layout") {
+          setSettings((prev) => {
+            const cur = prev.keypadLayout ?? DEFAULT_KEYPAD_LAYOUT;
+            return {
+              ...prev,
+              keypadLayout: {
+                keyHeightPx:
+                  typeof args.keyHeightPx === "number"
+                    ? Math.max(32, Math.min(60, Math.round(args.keyHeightPx)))
+                    : cur.keyHeightPx,
+                rowSpacingPx:
+                  typeof args.rowSpacingPx === "number"
+                    ? Math.max(0, Math.min(14, Math.round(args.rowSpacingPx)))
+                    : cur.rowSpacingPx,
+                keySpacingPx:
+                  typeof args.keySpacingPx === "number"
+                    ? Math.max(0, Math.min(8, Math.round(args.keySpacingPx)))
+                    : cur.keySpacingPx,
+                bottomPaddingPx:
+                  typeof args.bottomPaddingPx === "number"
+                    ? Math.max(4, Math.min(48, Math.round(args.bottomPaddingPx)))
+                    : cur.bottomPaddingPx,
+                fontSizePx:
+                  typeof args.fontSizePx === "number"
+                    ? Math.max(15, Math.min(26, Math.round(args.fontSizePx)))
+                    : cur.fontSizePx,
+              },
+            };
+          });
+          appendLog("adjust_keypad_layout", "LAUNCHER_KEYPAD", true, "Updated keypad layout");
+          executed.push({ name: call.name, summary: "Updated built-in keypad sizing" });
+        } else if (call.name === "write_quick_note") {
+          const raw = String(args.content || "").trim();
+          const mode = String(args.mode || "append").toLowerCase();
+          if (raw) {
+            const htmlChunk = raw.startsWith("<")
+              ? raw
+              : raw
+                  .split("\n")
+                  .map(
+                    (line) =>
+                      `<p>${line.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>`
+                  )
+                  .join("");
+            setQuickNoteHtml((prev) =>
+              mode === "replace" ? htmlChunk : `${prev}${htmlChunk}`
+            );
+            setQuickNoteText((prev) =>
+              mode === "replace" ? raw : `${prev}\n${raw}`.trim()
+            );
+          }
+          appendLog("write_quick_note", "QUICK_NOTES", true, mode);
+          executed.push({
+            name: call.name,
+            summary: mode === "replace" ? "Replaced Quick Notes content" : "Added to Quick Notes",
+          });
+        } else if (call.name === "navigate_screen") {
+          const target = String(args.screen || "home") as LauncherScreen;
+          const allowed: LauncherScreen[] = [
+            "home",
+            "conversations",
+            "notes",
+            "tasks",
+            "gallery",
+            "call",
+            "message",
+            "settings",
+            "themeUI",
+            "camera",
+            "appDrawer",
+            "artifactStudio",
+            "phoneIntelligence",
+          ];
+          if (allowed.includes(target)) {
+            if (target === "settings" && typeof args.settingsTab === "string") {
+              setSettingsInitialTab(args.settingsTab);
+            }
+            setScreen(target);
+            appendLog("navigate_screen", "LAUNCHER_NAV", true, target);
+            executed.push({ name: call.name, summary: `Opened ${target}` });
+          }
+        } else if (call.name === "clear_notifications") {
+          setNotifications([]);
+          appendLog("clear_notifications", "NOTIFICATION_LISTENER", true, "Cleared");
+          executed.push({ name: call.name, summary: "Cleared all notifications" });
+        } else if (call.name === "toggle_setting") {
+          const key = String(args.key || "");
+          const val = String(args.value || "");
+          const boolVal = val === "true" || val === "on" || val === "1";
+          if (
+            key === "showDots" ||
+            key === "monochromeWallpaper" ||
+            key === "voiceEnabled" ||
+            key === "compactShortcuts"
+          ) {
+            setSettings((prev) => ({ ...prev, [key]: boolVal }));
+            executed.push({ name: call.name, summary: `Set ${key} to ${boolVal}` });
+          } else if (key === "timeFormat" && (val === "12h" || val === "24h")) {
+            setSettings((prev) => ({ ...prev, timeFormat: val }));
+            executed.push({ name: call.name, summary: `Clock format set to ${val}` });
+          } else if (key === "tempUnit" && (val === "C" || val === "F")) {
+            setSettings((prev) => ({ ...prev, tempUnit: val }));
+            executed.push({ name: call.name, summary: `Temperature unit set to °${val}` });
+          }
+          appendLog("toggle_setting", "LAUNCHER_SETTINGS", true, `${key}=${val}`);
+        }
+
+        await new Promise((r) => setTimeout(r, 260));
+      }
+
+      void taskId;
+      return executed;
+    },
+    [
+      activeConvId,
+      appendLog,
+      artifacts,
+      ensureFolderRegistered,
+      indexedFiles,
+      settings.permissions.camera,
+      settings.permissions.contacts,
+    ]
+  );
+
+  const handleRunPrompt = useCallback(
+    async (rawText: string, targetConvId?: string) => {
+      const text = rawText.trim();
+      if (!text || isAiBusy) return;
+
+      const convId = targetConvId || activeConvId;
+      const startTime = formatShortTime();
+      const taskId = `live-${Date.now()}`;
+      cancelledTaskRef.current = false;
+
+      setIsAiBusy(true);
+      setEyeState("thinking");
+      setLiveTask({
+        id: taskId,
+        title: "Assistant",
+        description: "Processing your request...",
+        status: "Request received",
+        progress: 15,
+        startTime,
+        steps: [text],
+      });
+
+      const userMsgId = `u-${Date.now()}`;
+      setConversations((prev) => {
+        const exists = prev.some((c) => c.id === convId);
+        const userMessage = {
+          id: userMsgId,
+          role: "user" as const,
+          content: text,
+          timestamp: startTime,
+        };
+        if (!exists) {
+          return [
+            {
+              id: convId,
+              title: text.slice(0, 34),
+              provider: settings.aiProvider,
+              updatedAt: "Just now",
+              messages: [userMessage],
+            },
+            ...prev,
+          ];
+        }
+        return prev.map((c) =>
+          c.id === convId
+            ? {
+                ...c,
+                title: c.messages.length === 0 ? text.slice(0, 34) : c.title,
+                updatedAt: "Just now",
+                messages: [...c.messages, userMessage],
+              }
+            : c
+        );
+      });
+
+      try {
+        setLiveTask((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: "Planning",
+                description: "Interpreting intent and selecting tools...",
+                progress: 35,
+              }
+            : null
+        );
+
+        const activeConv = conversations.find((c) => c.id === convId);
+        const history = (activeConv?.messages ?? []).map((m) => ({
+          role: m.role,
+          content: m.content,
+        }));
+
+        const notifSummary = notifications
+          .slice(0, 3)
+          .map((n) => `${n.app}: ${n.body}`)
+          .join("; ");
+
+        const artifactSummary = artifacts
+          .slice(0, 12)
+          .map((a) => `${a.name} (${a.folder})`)
+          .join(", ");
+
+        const indexedFilesSummary = indexedFiles
+          .slice(0, 14)
+          .map((f) => `${f.name} [${f.sourceFolder}]`)
+          .join(", ");
+
+        const notesSummary = notes
+          .slice(0, 6)
+          .map((n) => n.title)
+          .join(", ");
+
+        const tasksSummary = tasks
+          .filter((t) => !t.completed)
+          .slice(0, 6)
+          .map((t) => `${t.title} (${t.dueLabel})`)
+          .join(", ");
+
+        const result = await sendSkyDivePrompt({
+          message: text,
+          provider: settings.aiProvider,
+          model: settings.aiModel,
+          history,
+          context: {
+            userName: settings.userName,
+            pendingTasksCount: tasks.filter((t) => !t.completed).length,
+            notesCount: notes.length,
+            notificationsSummary: notifSummary,
+            artifactSummary,
+            indexedFilesSummary,
+            quickNoteText,
+            notesSummary,
+            tasksSummary,
+            activeTheme: settings.launcherLayout ?? "minimal",
+            activeWallpaper: settings.wallpaperId,
+          },
+        });
+
+        if (cancelledTaskRef.current) return;
+
+        let executedSummaries: Array<{ name: string; summary: string }> = [];
+        if (result.toolCalls && result.toolCalls.length > 0) {
+          setEyeState("executing");
+          executedSummaries = await executePlannedTools(result.toolCalls, taskId);
+        }
+
+        if (cancelledTaskRef.current) return;
+
+        const replyText = result.reply || "Done.";
+        const completionTime = formatShortTime();
+
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === convId
+              ? {
+                  ...c,
+                  updatedAt: "Just now",
+                  messages: [
+                    ...c.messages,
+                    {
+                      id: `a-${Date.now()}`,
+                      role: "assistant",
+                      content: replyText,
+                      timestamp: completionTime,
+                      toolsExecuted: executedSummaries,
+                    },
+                  ],
+                }
+              : c
+          )
+        );
+
+        setLiveTask((prev) =>
+          prev && prev.status !== "Waiting for permission"
+            ? {
+                ...prev,
+                status: "Completed",
+                description:
+                  executedSummaries.length > 0
+                    ? executedSummaries.map((e) => e.summary).join(" · ")
+                    : replyText,
+                progress: 100,
+                completionTime,
+              }
+            : prev
+        );
+
+        setEyeState("completed");
+        setTimeout(() => {
+          setEyeState((curr) => (curr === "completed" ? "idle" : curr));
+        }, 1100);
+
+        speakSkyDiveResponse(replyText, {
+          enabled: settings.voiceEnabled,
+          rate: settings.voiceRate,
+          volume: settings.voiceVolume,
+        });
+      } catch (err) {
+        const errorMsg =
+          err instanceof Error ? err.message : "Failed to complete request.";
+        setLiveTask((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: "Failed",
+                error: errorMsg,
+                progress: 100,
+              }
+            : null
+        );
+        setEyeState("idle");
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === convId
+              ? {
+                  ...c,
+                  messages: [
+                    ...c.messages,
+                    {
+                      id: `err-${Date.now()}`,
+                      role: "assistant",
+                      content: errorMsg,
+                      timestamp: formatShortTime(),
+                    },
+                  ],
+                }
+              : c
+          )
+        );
+      } finally {
+        setIsAiBusy(false);
+      }
+    },
+    [
+      activeConvId,
+      artifacts,
+      conversations,
+      executePlannedTools,
+      indexedFiles,
+      isAiBusy,
+      notes,
+      notifications,
+      quickNoteText,
+      settings.aiModel,
+      settings.aiProvider,
+      settings.launcherLayout,
+      settings.userName,
+      settings.voiceEnabled,
+      settings.voiceRate,
+      settings.voiceVolume,
+      settings.wallpaperId,
+      tasks,
+    ]
+  );
+
+  // Studio + Intelligence handlers
+  const handleCreateFolder = (folderPath: string) => {
+    ensureFolderRegistered(folderPath);
+  };
+
+  const handleDeleteFolder = (folderPath: string) => {
+    const clean = sanitizeFolderName(folderPath);
+    setArtifactFolders((prev) =>
+      prev.filter((f) => f !== clean && !f.startsWith(`${clean}/`))
+    );
+  };
+
+  const handleCreateArtifact = (params: {
+    name: string;
+    extension: ArtifactExtension;
+    folder: string;
+    content: string;
+  }) => {
+    const created = createArtifactRecord({ ...params, origin: "skydive-manual" });
+    ensureFolderRegistered(created.folder);
+    setArtifacts((prev) => [created, ...prev]);
+    setActiveArtifactId(created.id);
+  };
+
+  const handleSaveArtifactContent = (
+    id: string,
+    nextContent: string,
+    summary = "Manual edit"
+  ) => {
+    const current = artifacts.find((a) => a.id === id);
+    if (!current || current.content === nextContent) return;
+    const snap: ArtifactEditSnapshot = {
+      id: `snap-${Date.now()}`,
+      artifactId: id,
+      timestamp: formatShortTime(),
+      summary,
+      previousName: current.name,
+      previousContent: current.content,
+      previousStructuredData: current.structuredData,
+    };
+    setArtifactHistory((prev) => [snap, ...prev]);
+    setArtifacts((prev) =>
+      prev.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              content: nextContent,
+              sizeBytes: new Blob([nextContent]).size,
+              updatedAt: `Today, ${formatShortTime()}`,
+            }
+          : a
+      )
+    );
+  };
+
+  const handleRenameArtifact = (id: string, nextName: string) => {
+    setArtifacts((prev) =>
+      prev.map((a) => {
+        if (a.id !== id) return a;
+        const { fileName, extension } = sanitizeFileName(nextName, a.extension);
+        return {
+          ...a,
+          name: fileName,
+          extension,
+          uri: buildArtifactUri(a.folder, fileName),
+          updatedAt: `Today, ${formatShortTime()}`,
+        };
+      })
+    );
+  };
+
+  const handleDeleteArtifact = (id: string) => {
+    setArtifacts((prev) => {
+      const next = prev.filter((a) => a.id !== id);
+      if (activeArtifactId === id) {
+        setActiveArtifactId(next[0]?.id || "");
+      }
+      return next;
+    });
+  };
+
+  const handleUndoLastEdit = (artifactId: string) => {
+    const idx = artifactHistory.findIndex((h) => h.artifactId === artifactId);
+    if (idx === -1) return;
+    const snap = artifactHistory[idx];
+    setArtifacts((prev) =>
+      prev.map((a) =>
+        a.id === artifactId
+          ? {
+              ...a,
+              name: snap.previousName,
+              content: snap.previousContent,
+              structuredData: snap.previousStructuredData,
+              sizeBytes: new Blob([snap.previousContent]).size,
+              updatedAt: `Today, ${formatShortTime()}`,
+            }
+          : a
+      )
+    );
+    setArtifactHistory((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleAskAiEdit = async (artifact: SkyDiveArtifact, instruction: string) => {
+    await handleRunPrompt(
+      `Edit the Artifact Studio file "${artifact.name}" (${artifact.uri}). Current content:\n\`\`\`\n${artifact.content.slice(0, 6000)}\n\`\`\`\nRequested change: ${instruction}\nCall edit_file with the complete updated content and a concise changeSummary.`
+    );
+  };
+
+  const registerIncomingFiles = useCallback(
+    (incoming: IndexedFileMetadata[]) => {
+      setExternalIndexedFiles((prev) => [...incoming, ...prev]);
+      const notifiedEvents: NewFileDetectionEvent[] = [];
+      const launcherAlerts: SkyDiveNotificationItem[] = [];
+
+      for (const file of incoming.slice(0, 3)) {
+        if (shouldNotifyForFile(file, monitoringConfig)) {
+          const ev = createNewFileEvent(file);
+          notifiedEvents.push(ev);
+          launcherAlerts.push({
+            id: `notif-file-${ev.id}`,
+            app: "Files",
+            title: "New file detected",
+            body: `${file.name} (${file.sourceFolder})`,
+            time: ev.detectedAt,
+            unread: true,
+            actionType: "new-file",
+            fileId: file.id,
+          });
+        }
+      }
+      if (notifiedEvents.length > 0) {
+        setNewFileEvents((prev) => [...notifiedEvents, ...prev]);
+        setNotifications((prev) => [...launcherAlerts, ...prev]);
+      }
+    },
+    [monitoringConfig]
+  );
+
+  const handleGrantFolderAccess = async () => {
+    try {
+      const res = await indexDirectoryWithFileSystemAccess(
+        monitoringConfig.excludedFolders,
+        monitoringConfig.excludedExtensions
+      );
+      if (!res) {
+        // Fallback: trigger standard input picker inside Awareness tab
+        const input = document.createElement("input");
+        input.type = "file";
+        input.multiple = true;
+        input.setAttribute("webkitdirectory", "");
+        input.onchange = () => {
+          if (input.files && input.files.length > 0) {
+            handleBrowserFilesPicked(input.files);
+          }
+        };
+        input.click();
+        return;
+      }
+      setPermittedFolders((prev) => [res.folder, ...prev]);
+      registerIncomingFiles(res.files);
+    } catch {
+      // User cancelled picker
+    }
+  };
+
+  const handleBrowserFilesPicked = (list: FileList) => {
+    const res = indexBrowserFileList(
+      list,
+      monitoringConfig.excludedFolders,
+      monitoringConfig.excludedExtensions
+    );
+    setPermittedFolders((prev) => [res.folder, ...prev]);
+    registerIncomingFiles(res.files);
+  };
+
+  const handleSimulateNewFile = () => {
+    const demoId = `sim-${Date.now()}`;
+    const demoFile: IndexedFileMetadata = {
+      id: demoId,
+      name: `Project_Report_${new Date().getMinutes()}.md`,
+      extension: "md",
+      mimeType: "text/markdown",
+      sizeBytes: 18_420,
+      createdAt: `Today, ${formatShortTime()}`,
+      updatedAt: `Today, ${formatShortTime()}`,
+      uri: `content://downloads/Project_Report_${new Date().getMinutes()}.md`,
+      sourceFolder: "Downloads",
+      category: "downloads",
+      origin: "indexed",
+      summaryText:
+        "Simulated download metadata item. Upload or grant a real device folder to summarize live PDF, DOCX, XLSX, or PPTX documents without duplication.",
+    };
+    registerIncomingFiles([demoFile]);
+  };
+
+  const handleHomeAiSubmit = () => {
+    const prompt = aiInput.trim();
+    if (!prompt) return;
+    setAiInput("");
+    handleRunPrompt(prompt);
+  };
+
+  const toggleAiMic = () => {
+    if (isAiListening) {
+      aiMicRef.current?.stop();
+      setIsAiListening(false);
+      setEyeState("idle");
+      return;
+    }
+    if (!settings.permissions.microphone) {
+      setLiveTask({
+        id: `perm-${Date.now()}`,
+        title: "Microphone Permission",
+        description: "Microphone access is currently disabled.",
+        status: "Waiting for permission",
+        error: "Enable Microphone in Settings > Permissions.",
+        progress: 40,
+        startTime: formatShortTime(),
+        steps: [],
+      });
+      return;
+    }
+    setIsAiListening(true);
+    setEyeState("listening");
+    aiMicRef.current = startSpeechCapture({
+      onTranscript: (text) => setAiInput(text),
+      onError: (msg) => {
+        setLiveTask({
+          id: `mic-${Date.now()}`,
+          title: "Voice Input",
+          description: msg,
+          status: "Failed",
+          error: msg,
+          progress: 100,
+          startTime: formatShortTime(),
+          steps: [],
+        });
+      },
+      onEnd: () => {
+        setIsAiListening(false);
+        setEyeState((curr) => (curr === "listening" ? "idle" : curr));
+      },
+    });
+  };
+
+  const toggleSearchMic = () => {
+    if (isSearchListening) {
+      searchMicRef.current?.stop();
+      setIsSearchListening(false);
+      return;
+    }
+    setIsSearchListening(true);
+    searchMicRef.current = startSpeechCapture({
+      onTranscript: (text) => setSearchQuery(text),
+      onError: () => setIsSearchListening(false),
+      onEnd: () => setIsSearchListening(false),
+    });
+  };
+
+  const handleCreateNewConversation = () => {
+    const id = `conv-${Date.now()}`;
+    const newConv: SkyDiveConversation = {
+      id,
+      title: "New Conversation",
+      provider: settings.aiProvider,
+      updatedAt: "Just now",
+      messages: [],
+    };
+    setConversations((prev) => [newConv, ...prev]);
+    setActiveConvId(id);
+  };
+
+  const handleNavigate = (target: LauncherScreen) => {
+    if (target === "gallery") setGalleryQuery("");
+    if (target === "call") setCallQuery("");
+    if (target === "settings") setSettingsInitialTab("general");
+    if (target === "phoneIntelligence") {
+      setPhoneIntelQuery("");
+      setPhoneIntelCategory("all");
+    }
+    setScreen(target);
+  };
+
+  const pendingTasksCount = tasks.filter((t) => !t.completed).length;
+
+  const activeWp = WALLPAPER_OPTIONS.find((w) => w.id === settings.wallpaperId);
+  const launcherLayout = settings.launcherLayout ?? "minimal";
+  const isMinimalHomeActive =
+    screen === "home" && homePage === "home" && launcherLayout === "minimal";
+  const isHomeCanvasActive = screen === "home" && homePage === "home";
+  const isSplitHome =
+    isHomeCanvasActive &&
+    launcherLayout === "classic" &&
+    settings.wallpaperId === "dot-split" &&
+    settings.themeMode === "split";
+  const isDarkStatus =
+    isMinimalHomeActive ||
+    screen === "call" ||
+    screen === "message" ||
+    screen === "camera" ||
+    (isHomeCanvasActive &&
+      ((activeWp && activeWp.id !== "dot-split" && activeWp.tone === "dark") ||
+        (settings.wallpaperId === "dot-split" && settings.themeMode === "dark")));
+
+  const activeConversation = conversations.find((c) => c.id === activeConvId);
+  const latestAssistantReply = activeConversation
+    ? [...activeConversation.messages].reverse().find((m) => m.role === "assistant") ??
+      null
+    : null;
+
+  if (showLanding) {
+    return (
+      <SkyDiveLandingPage
+        onLaunchPreview={() => {
+          setShowLanding(false);
+          setScreen("home");
+          setHomePage("home");
+        }}
+      />
+    );
+  }
+
+  return (
+    <div
+      ref={phoneFrameRef}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={() => setCursorGaze({ x: 0, y: 0 })}
+      className={`relative w-full h-[100dvh] overflow-hidden flex flex-col ${
+        isMinimalHomeActive ? "bg-[#0A0A0A]" : "bg-[#F5F5F5]"
+      }`}
+    >
+      {/* Minimal Android Status Bar */}
+      <div
+        className={`relative z-30 flex items-center justify-end px-4 md:px-7 pt-1.5 pb-1 text-[11px] font-semibold shrink-0 select-none ${
+          isMinimalHomeActive
+            ? "bg-[#0A0A0A]/90 text-[#FFFFFF]"
+            : isDarkStatus
+              ? "bg-[#171717] text-[#FFFFFF]"
+              : isSplitHome
+                ? "bg-transparent text-[#171717]"
+                : "bg-[#FFFFFF] text-[#171717]"
+        }`}
+      >
+        {isSplitHome && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 -z-10 flex"
+          >
+            <div
+              className={`h-full bg-[#F5F5F5] ${
+                isLandscape ? "w-[67%]" : "w-[calc(50%+min(17vw,132.6px))]"
+              }`}
+            />
+            <div className="w-px h-full bg-[#A3A3A3]/45" />
+            <div className="flex-1 h-full bg-[#171717]" />
+          </div>
+        )}
+
+        <div
+          className={`flex items-center gap-1.5 ${
+            isSplitHome || isDarkStatus ? "text-[#FFFFFF]" : "text-[#171717]"
+          }`}
+        >
+          <Signal className="w-3.5 h-3.5" />
+          <Wifi className="w-3.5 h-3.5" />
+          <span className="font-mono-tabular text-[10.5px]">92%</span>
+          <Battery className="w-4 h-4" />
+        </div>
+      </div>
+
+      {/* Active Launcher Screen Viewport */}
+      <div
+        style={{
+          transform: `perspective(1400px) rotateY(${deviceTilt.x * 4}deg) rotateX(${
+            -deviceTilt.y * 3
+          }deg)`,
+        }}
+        className="relative flex-1 min-h-0 overflow-hidden transition-transform duration-300 ease-out"
+      >
+        {screen === "home" && launcherLayout === "minimal" && (
+          homePage === "discovery" ? (
+            <DiscoveryPage
+              isActive={true}
+              userName={settings.userName}
+              weather={weather}
+              tempUnit={settings.tempUnit}
+              pendingTasksCount={pendingTasksCount}
+              notifications={notifications}
+              artifacts={artifacts}
+              onGoHome={() => setHomePage("home")}
+              onNavigate={handleNavigate}
+              onOpenArtifact={(artifactId) => {
+                setActiveArtifactId(artifactId);
+                setStudioMode("editor");
+                setScreen("artifactStudio");
+              }}
+              onRunAiPrompt={(prompt) => {
+                setScreen("conversations");
+                handleRunPrompt(prompt);
+              }}
+              onOpenWeatherModal={() => setWeatherModalOpen(true)}
+              isAiBusy={isAiBusy}
+            />
+          ) : homePage === "apps" ? (
+            <AllAppsPage
+              onGoHome={() => setHomePage("home")}
+              onNavigate={handleNavigate}
+              onOpenGoogle={(id) => setGoogleSheet(id)}
+              onOpenPhoneIntelTab={(tab) => {
+                setPhoneIntelTab(tab);
+                setScreen("phoneIntelligence");
+              }}
+              onOpenSensorTools={() => setSensorToolsOpen(true)}
+              counts={{
+                notes: notes.length,
+                tasksPending: pendingTasksCount,
+                conversations: conversations.length,
+                photos: INITIAL_GALLERY_PHOTOS.length,
+                artifacts: artifacts.length,
+                indexedFiles: indexedFiles.length,
+              }}
+            />
+          ) : (
+            <MinimalFocusLauncher
+              now={now}
+              settings={settings}
+              weather={weather}
+              onOpenWeatherModal={() => setWeatherModalOpen(true)}
+              notifications={notifications}
+              onDismissNotification={(id) =>
+                setNotifications((prev) => prev.filter((n) => n.id !== id))
+              }
+              onClearNotifications={() => setNotifications([])}
+              onSelectNotification={(item) => {
+                if (item.actionType === "new-file") {
+                  setPhoneIntelTab("awareness");
+                  setScreen("phoneIntelligence");
+                  return;
+                }
+                setMessageDraft({
+                  recipient: item.app,
+                  body: `Regarding "${item.body}": `,
+                });
+                setScreen("message");
+              }}
+              aiInput={aiInput}
+              onAiInputChange={setAiInput}
+              onAiSubmit={handleHomeAiSubmit}
+              onToggleAiMic={toggleAiMic}
+              isAiListening={isAiListening}
+              isAiBusy={isAiBusy}
+              latestReply={latestAssistantReply}
+              liveTask={liveTask}
+              onDismissLiveTask={() => setLiveTask(null)}
+              quickNoteHtml={quickNoteHtml}
+              onQuickNoteChange={({ html, text }) => {
+                setQuickNoteHtml(html);
+                setQuickNoteText(text);
+              }}
+              onSendNoteToAI={(text) => {
+                handleRunPrompt(
+                  `Here is my Quick Note:\n"""\n${text}\n"""\nHelp me act on this, summarize it, or turn any actionable items into tasks.`
+                );
+              }}
+              onSaveQuickNoteToNotes={({ html, text }) => {
+                const firstLine = text.split("\n")[0]?.slice(0, 40) || "Quick Note";
+                setNotes((prev) => [
+                  {
+                    id: `note-${Date.now()}`,
+                    title: firstLine,
+                    content: text,
+                    htmlContent: html,
+                    pinned: false,
+                    source: "manual",
+                    category: "Quick Notes",
+                    updatedAt: "Just now",
+                  },
+                  ...prev,
+                ]);
+              }}
+              onNavigate={handleNavigate}
+              onOpenKeyboardSettings={() => {
+                setSettingsInitialTab("keyboard");
+                setScreen("settings");
+              }}
+              onOpenGoogleShortcut={(id) => setGoogleSheet(id)}
+              onOpenMenu={() => setMenuOpen(true)}
+              onOpenAllApps={() => setHomePage("apps")}
+              onOpenDiscovery={() => setHomePage("discovery")}
+              onToggleClockFormat={() =>
+                setSettings((prev) => ({
+                  ...prev,
+                  timeFormat: prev.timeFormat === "12h" ? "24h" : "12h",
+                }))
+              }
+              counts={{
+                notes: notes.length,
+                tasksPending: pendingTasksCount,
+                artifacts: artifacts.length,
+              }}
+            />
+          )
+        )}
+
+        {screen === "home" && launcherLayout === "classic" && (
+          <HomeSwipePager
+            activePage={homePage}
+            onChangePage={setHomePage}
+            onDarkIndicator={
+              Boolean(activeWp && activeWp.id !== "dot-split" && activeWp.tone === "dark") ||
+              (settings.wallpaperId === "dot-split" && settings.themeMode === "dark")
+            }
+            discoveryNode={
+              <DiscoveryPage
+                isActive={homePage === "discovery"}
+                userName={settings.userName}
+                weather={weather}
+                tempUnit={settings.tempUnit}
+                pendingTasksCount={pendingTasksCount}
+                notifications={notifications}
+                artifacts={artifacts}
+                onGoHome={() => setHomePage("home")}
+                onNavigate={handleNavigate}
+                onOpenArtifact={(artifactId) => {
+                  setActiveArtifactId(artifactId);
+                  setStudioMode("editor");
+                  setScreen("artifactStudio");
+                }}
+                onRunAiPrompt={(prompt) => {
+                  setScreen("conversations");
+                  handleRunPrompt(prompt);
+                }}
+                onOpenWeatherModal={() => setWeatherModalOpen(true)}
+                isAiBusy={isAiBusy}
+              />
+            }
+            homeNode={
+              <SkyDiveHomeScreen
+                now={now}
+                isLandscape={isLandscape}
+                isShortLandscape={isShortLandscape}
+                settings={settings}
+                weather={weather}
+                weatherLoading={weatherLoading}
+                onOpenWeatherModal={() => setWeatherModalOpen(true)}
+                eyeState={eyeState}
+                gaze={effectiveGaze}
+                aiInput={aiInput}
+                onAiInputChange={setAiInput}
+                onAiSubmit={handleHomeAiSubmit}
+                onToggleAiMic={toggleAiMic}
+                isAiListening={isAiListening}
+                isAiBusy={isAiBusy}
+                searchQuery={searchQuery}
+                onSearchQueryChange={setSearchQuery}
+                onSearchSubmit={(q) => setSubmittedSearch(q)}
+                onToggleSearchMic={toggleSearchMic}
+                isSearchListening={isSearchListening}
+                notifications={notifications}
+                onDismissNotification={(id) =>
+                  setNotifications((prev) => prev.filter((n) => n.id !== id))
+                }
+                onSelectNotification={(item) => {
+                  if (item.actionType === "new-file") {
+                    setPhoneIntelTab("awareness");
+                    setScreen("phoneIntelligence");
+                    return;
+                  }
+                  setMessageDraft({
+                    recipient: item.app,
+                    body: `Regarding "${item.body}": `,
+                  });
+                  setScreen("message");
+                }}
+                liveTask={liveTask}
+                onDismissLiveTask={() => setLiveTask(null)}
+                onCancelLiveTask={() => {
+                  cancelledTaskRef.current = true;
+                  setIsAiBusy(false);
+                  setEyeState("idle");
+                  setLiveTask((prev) =>
+                    prev ? { ...prev, status: "Cancelled", progress: 100 } : null
+                  );
+                }}
+                activeTrack={activeTrack}
+                isPlayingMusic={isPlayingMusic}
+                onToggleMusic={() => setIsPlayingMusic((p) => !p)}
+                onCloseMusic={() => {
+                  setActiveTrack(null);
+                  setIsPlayingMusic(false);
+                }}
+                counts={{
+                  notes: notes.length,
+                  tasksPending: pendingTasksCount,
+                  conversations: conversations.length,
+                  photos: INITIAL_GALLERY_PHOTOS.length,
+                }}
+                onNavigate={handleNavigate}
+                artifacts={artifacts}
+                onOpenArtifactScreen={(artifactId) => {
+                  if (artifactId) setActiveArtifactId(artifactId);
+                  setStudioMode("editor");
+                  setScreen("artifactStudio");
+                }}
+                onOpenMenu={() => setMenuOpen(true)}
+                onOpenSensorTools={() => setSensorToolsOpen(true)}
+                onToggleClockFormat={() =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    timeFormat: prev.timeFormat === "12h" ? "24h" : "12h",
+                  }))
+                }
+                onOpenGoogleShortcut={(id) => setGoogleSheet(id)}
+                onEyesInteract={() => setScreen("conversations")}
+              />
+            }
+            appsNode={
+              <AllAppsPage
+                onGoHome={() => setHomePage("home")}
+                onNavigate={handleNavigate}
+                onOpenGoogle={(id) => setGoogleSheet(id)}
+                onOpenPhoneIntelTab={(tab) => {
+                  setPhoneIntelTab(tab);
+                  setScreen("phoneIntelligence");
+                }}
+                onOpenSensorTools={() => setSensorToolsOpen(true)}
+                counts={{
+                  notes: notes.length,
+                  tasksPending: pendingTasksCount,
+                  conversations: conversations.length,
+                  photos: INITIAL_GALLERY_PHOTOS.length,
+                  artifacts: artifacts.length,
+                  indexedFiles: indexedFiles.length,
+                }}
+              />
+            }
+          />
+        )}
+
+        {screen === "themeUI" && (
+          <ThemeScreen
+            settings={settings}
+            onUpdate={setSettings}
+            onBack={() => setScreen("home")}
+          />
+        )}
+
+        {screen === "notes" && (
+          <NotesScreen
+            notes={notes}
+            onBack={() => setScreen("home")}
+            onAddNote={(n) =>
+              setNotes((prev) => [
+                { ...n, id: `note-${Date.now()}`, updatedAt: "Just now" },
+                ...prev,
+              ])
+            }
+            onUpdateNote={(id, updates) =>
+              setNotes((prev) =>
+                prev.map((n) => (n.id === id ? { ...n, ...updates } : n))
+              )
+            }
+            onDeleteNote={(id) =>
+              setNotes((prev) => prev.filter((n) => n.id !== id))
+            }
+            onSendToAI={(note) => {
+              setScreen("conversations");
+              handleRunPrompt(
+                `Help me work with my saved note "${note.title}":\n${note.content}`
+              );
+            }}
+            onConvertToTask={(note) => {
+              setTasks((prev) => [
+                {
+                  id: `task-${Date.now()}`,
+                  title: note.title,
+                  description: note.content.slice(0, 140),
+                  completed: false,
+                  dueLabel: "Today",
+                  source: "manual",
+                  createdAt: "Just now",
+                },
+                ...prev,
+              ]);
+              setScreen("tasks");
+            }}
+          />
+        )}
+
+        {screen === "tasks" && (
+          <TasksScreen
+            tasks={tasks}
+            onBack={() => setScreen("home")}
+            onAddTask={(t) =>
+              setTasks((prev) => [
+                { ...t, id: `task-${Date.now()}`, createdAt: "Just now" },
+                ...prev,
+              ])
+            }
+            onToggleTask={(id) =>
+              setTasks((prev) =>
+                prev.map((t) =>
+                  t.id === id ? { ...t, completed: !t.completed } : t
+                )
+              )
+            }
+            onDeleteTask={(id) =>
+              setTasks((prev) => prev.filter((t) => t.id !== id))
+            }
+          />
+        )}
+
+        {screen === "conversations" && (
+          <ConversationsScreen
+            conversations={conversations}
+            activeId={activeConvId}
+            activeProvider={settings.aiProvider}
+            onSelectConversation={setActiveConvId}
+            onNewConversation={handleCreateNewConversation}
+            onDeleteConversation={(id) =>
+              setConversations((prev) => prev.filter((c) => c.id !== id))
+            }
+            onSwitchProvider={(p: AIProviderId) =>
+              setSettings((prev) => ({ ...prev, aiProvider: p }))
+            }
+            onSendMessage={(convId, text) => handleRunPrompt(text, convId)}
+            isBusy={isAiBusy}
+            onBack={() => setScreen("home")}
+          />
+        )}
+
+        {screen === "gallery" && (
+          <GalleryScreen
+            photos={INITIAL_GALLERY_PHOTOS}
+            initialQuery={galleryQuery}
+            onBack={() => setScreen("home")}
+          />
+        )}
+
+        {screen === "call" && (
+          <CallScreen
+            contacts={CONTACTS_LIST}
+            contactsPermitted={settings.permissions.contacts}
+            initialQuery={callQuery}
+            onGrantPermission={() =>
+              setSettings((prev) => ({
+                ...prev,
+                permissions: { ...prev.permissions, contacts: true },
+              }))
+            }
+            onBack={() => setScreen("home")}
+          />
+        )}
+
+        {screen === "message" && (
+          <MessageScreen
+            contacts={CONTACTS_LIST}
+            initialRecipient={messageDraft.recipient}
+            initialBody={messageDraft.body}
+            onBack={() => setScreen("home")}
+          />
+        )}
+
+        {screen === "settings" && (
+          <SettingsScreen
+            settings={settings}
+            initialTab={settingsInitialTab}
+            onUpdate={setSettings}
+            onBack={() => setScreen("home")}
+          />
+        )}
+
+        {screen === "camera" && (
+          <CameraScreen
+            permitted={settings.permissions.camera}
+            onGrant={() =>
+              setSettings((prev) => ({
+                ...prev,
+                permissions: { ...prev.permissions, camera: true },
+              }))
+            }
+            onBack={() => setScreen("home")}
+          />
+        )}
+
+        {screen === "appDrawer" && (
+          <AppDrawerScreen
+            onNavigate={handleNavigate}
+            onOpenGoogle={(id) => setGoogleSheet(id)}
+            onBack={() => setScreen("home")}
+          />
+        )}
+
+        {screen === "artifactStudio" && (
+          <ArtifactStudioScreen
+            artifacts={artifacts}
+            folders={artifactFolders}
+            activeArtifactId={activeArtifactId}
+            history={artifactHistory}
+            initialMode={studioMode}
+            onSelectArtifact={setActiveArtifactId}
+            onCreateFolder={handleCreateFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onCreateArtifact={handleCreateArtifact}
+            onSaveContent={handleSaveArtifactContent}
+            onRenameArtifact={handleRenameArtifact}
+            onDeleteArtifact={handleDeleteArtifact}
+            onUndoLastEdit={handleUndoLastEdit}
+            onAskAiEdit={handleAskAiEdit}
+            isAiBusy={isAiBusy}
+            onBack={() => setScreen("home")}
+          />
+        )}
+
+        {screen === "phoneIntelligence" && (
+          <PhoneIntelligenceScreen
+            initialTab={phoneIntelTab}
+            initialQuery={phoneIntelQuery}
+            initialCategory={phoneIntelCategory}
+            pendingSummarizeTarget={pendingSummarizeTarget}
+            onClearPendingSummarize={() => setPendingSummarizeTarget(null)}
+            indexedFiles={indexedFiles}
+            artifacts={artifacts}
+            folders={permittedFolders}
+            monitoringConfig={monitoringConfig}
+            newFileEvents={newFileEvents}
+            onGrantFolderAccess={handleGrantFolderAccess}
+            onBrowserFilesPicked={handleBrowserFilesPicked}
+            onRemoveFolder={(id) =>
+              setPermittedFolders((prev) => prev.filter((f) => f.id !== id))
+            }
+            onUpdateMonitoringConfig={setMonitoringConfig}
+            onClearMetadataIndex={() => {
+              clearLiveFileHandles();
+              setExternalIndexedFiles([]);
+              setNewFileEvents([]);
+            }}
+            onClearSkyDiveCache={() => {
+              clearLiveFileHandles();
+              setExternalIndexedFiles([]);
+              setNewFileEvents([]);
+              setArtifactHistory([]);
+            }}
+            onSimulateNewFile={handleSimulateNewFile}
+            onEventAction={(ev, action) => {
+              if (action === "dismiss") {
+                setNewFileEvents((prev) =>
+                  prev.map((x) => (x.id === ev.id ? { ...x, dismissed: true } : x))
+                );
+                return;
+              }
+              const target = indexedFiles.find((f) => f.id === ev.fileId);
+              if (!target) return;
+              if (action === "summarize") {
+                setPhoneIntelTab("explorer");
+                setPhoneIntelQuery(target.name);
+                setPendingSummarizeTarget({ file: target });
+              } else if (action === "open") {
+                if (target.artifactId) {
+                  setActiveArtifactId(target.artifactId);
+                  setScreen("artifactStudio");
+                } else {
+                  setPhoneIntelTab("explorer");
+                  setPhoneIntelQuery(target.name);
+                }
+              } else if (action === "ask") {
+                setScreen("conversations");
+                handleRunPrompt(
+                  `Tell me how to handle the newly detected file "${target.name}" (${target.uri}).`
+                );
+              }
+            }}
+            onSaveFileSummary={(fileId, summary) => {
+              setExternalIndexedFiles((prev) =>
+                prev.map((f) =>
+                  f.id === fileId
+                    ? { ...f, summaryText: summary, summarizedAt: formatShortTime() }
+                    : f
+                )
+              );
+            }}
+            onOpenArtifactInStudio={(artifactId) => {
+              setActiveArtifactId(artifactId);
+              setStudioMode("editor");
+              setScreen("artifactStudio");
+            }}
+            onAskAiAboutFile={(file) => {
+              setScreen("conversations");
+              handleRunPrompt(
+                `Help me work with "${file.name}" located in ${file.sourceFolder} (${file.extension.toUpperCase()}).`
+              );
+            }}
+            onBack={() => setScreen("home")}
+          />
+        )}
+
+        {/* Overlays */}
+        <SkyDiveMenu
+          open={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          onNavigate={handleNavigate}
+          onOpenLanding={() => setShowLanding(true)}
+        />
+
+        <SensorToolsDrawer
+          open={sensorToolsOpen}
+          onClose={() => setSensorToolsOpen(false)}
+          eyeState={eyeState}
+          deviceTilt={deviceTilt}
+          liveTask={liveTask}
+          executionLogs={executionLogs}
+          onSetTilt={(x, y) => setDeviceTilt({ x, y })}
+          onShakePhone={triggerShake}
+          onRunPrompt={(cmd) => {
+            setScreen("home");
+            handleRunPrompt(cmd);
+          }}
+          isBusy={isAiBusy}
+        />
+
+        <GoogleShortcutSheet
+          shortcut={googleSheet}
+          searchQuery={submittedSearch}
+          onClose={() => {
+            setGoogleSheet(null);
+            setSubmittedSearch(null);
+          }}
+        />
+
+        {/* Location Weather Modal */}
+        {weatherModalOpen && (
+          <div
+            className="absolute inset-0 z-50 bg-[#000000]/55 flex items-end md:items-center justify-center p-3"
+            onClick={() => setWeatherModalOpen(false)}
+          >
+            <div
+              className="w-full max-w-[420px] rounded-3xl bg-[#FFFFFF] text-[#171717] border border-[#E5E5E5] p-5 space-y-3 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-[15px] font-bold">Location Weather</h2>
+                  <p className="text-[11px] text-[#A3A3A3]">
+                    {weather
+                      ? `${weather.locationLabel} · ${weather.tempC}°C (${weather.condition})`
+                      : "Enable device location or enter a city"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWeatherModalOpen(false)}
+                  aria-label="Close weather modal"
+                  className="w-8 h-8 rounded-full bg-[#F5F5F5] flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between rounded-2xl bg-[#F5F5F5] border border-[#E5E5E5] px-3.5 py-2">
+                <span className="text-[12.5px] font-semibold">
+                  Temperature Unit
+                </span>
+                <div className="flex rounded-lg bg-[#FFFFFF] border border-[#E5E5E5] p-0.5">
+                  {(["C", "F"] as const).map((unit) => (
+                    <button
+                      key={unit}
+                      type="button"
+                      onClick={() =>
+                        setSettings((prev) => ({ ...prev, tempUnit: unit }))
+                      }
+                      className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold ${
+                        settings.tempUnit === unit
+                          ? "bg-[#171717] text-[#FFFFFF]"
+                          : "text-[#262626]"
+                      }`}
+                    >
+                      °{unit}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={requestDeviceWeather}
+                className="w-full py-2.5 rounded-xl bg-[#171717] text-[#FFFFFF] text-[12.5px] font-semibold flex items-center justify-center gap-1.5"
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                Use Device Location (GPS)
+              </button>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  fetchWeatherByCity(cityInput);
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={cityInput}
+                  onChange={(e) => setCityInput(e.target.value)}
+                  placeholder="Or enter city (e.g. Lagos, London)..."
+                  className="flex-1 rounded-xl bg-[#F5F5F5] border border-[#E5E5E5] px-3 py-2 text-[12.5px] focus:outline-none focus:border-[#171717]"
+                />
+                <button
+                  type="submit"
+                  className="px-3.5 py-2 rounded-xl bg-[#262626] text-[#FFFFFF] text-[12px] font-semibold"
+                >
+                  Set
+                </button>
+              </form>
+
+              {weatherError && (
+                <p className="text-[11.5px] text-[#262626]">{weatherError}</p>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Minimal Android System Navigation Gesture Bar (on sub-screens) */}
+      {screen !== "home" && (
+        <div className="bg-[#171717] text-[#FFFFFF] border-t border-[#262626] px-8 py-2 flex items-center justify-around shrink-0">
+          <button
+            type="button"
+            onClick={() => setScreen("home")}
+            aria-label="Android Back"
+            className="p-1.5 text-[#A3A3A3] hover:text-[#FFFFFF]"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setScreen("home")}
+            aria-label="Android Home"
+            className="p-1.5 text-[#FFFFFF]"
+          >
+            <Circle className="w-3.5 h-3.5 fill-current" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setScreen("appDrawer")}
+            aria-label="Open App Drawer"
+            className="px-2 py-1 text-[11px] font-semibold text-[#A3A3A3] hover:text-[#FFFFFF]"
+          >
+            Apps
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

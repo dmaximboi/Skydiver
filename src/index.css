@@ -1,0 +1,189 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --skydive-white: #ffffff;
+    --skydive-off-white: #f5f5f5;
+    --skydive-light-grey: #e5e5e5;
+    --skydive-medium-grey: #a3a3a3;
+    --skydive-charcoal: #262626;
+    --skydive-dark-charcoal: #171717;
+    --skydive-black: #000000;
+  }
+
+  html,
+  body {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #f5f5f5;
+    color: #171717;
+  }
+
+  .font-mono-tabular {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Custom subtle monochrome scrollbar */
+.skydive-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.skydive-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.skydive-scroll::-webkit-scrollbar-thumb {
+  background: #a3a3a3;
+  border-radius: 9999px;
+}
+
+.skydive-scroll-dark::-webkit-scrollbar-thumb {
+  background: #262626;
+}
+
+/* Monochrome TipTap rich text styling inside Quick Notes & Notes */
+.skydive-tiptap .ProseMirror {
+  outline: none;
+  min-height: 100%;
+  color: inherit;
+  line-height: 1.55;
+}
+
+.skydive-tiptap .ProseMirror p {
+  margin: 0.25rem 0;
+}
+
+.skydive-tiptap .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: #a3a3a3;
+  pointer-events: none;
+  height: 0;
+}
+
+.skydive-tiptap .ProseMirror h1 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0.5rem 0 0.25rem;
+  line-height: 1.25;
+}
+
+.skydive-tiptap .ProseMirror h2 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 0.45rem 0 0.2rem;
+  line-height: 1.3;
+}
+
+.skydive-tiptap .ProseMirror h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0.35rem 0 0.15rem;
+  line-height: 1.35;
+}
+
+.skydive-tiptap .ProseMirror ul:not([data-type="taskList"]) {
+  list-style-type: disc;
+  padding-left: 1.25rem;
+  margin: 0.3rem 0;
+}
+
+.skydive-tiptap .ProseMirror ol {
+  list-style-type: decimal;
+  padding-left: 1.25rem;
+  margin: 0.3rem 0;
+}
+
+.skydive-tiptap .ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+  margin: 0.3rem 0;
+}
+
+.skydive-tiptap .ProseMirror ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+}
+
+.skydive-tiptap .ProseMirror ul[data-type="taskList"] li > label {
+  margin-top: 0.2rem;
+  flex-shrink: 0;
+}
+
+.skydive-tiptap .ProseMirror ul[data-type="taskList"] li > label input[type="checkbox"] {
+  accent-color: #ffffff;
+  width: 0.9rem;
+  height: 0.9rem;
+  cursor: pointer;
+}
+
+.skydive-tiptap-light .ProseMirror ul[data-type="taskList"] li > label input[type="checkbox"] {
+  accent-color: #171717;
+}
+
+.skydive-tiptap .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.skydive-tiptap .ProseMirror blockquote {
+  border-left: 2px solid #a3a3a3;
+  padding-left: 0.85rem;
+  margin: 0.4rem 0;
+  opacity: 0.88;
+  font-style: italic;
+}
+
+.skydive-tiptap .ProseMirror code {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.85em;
+  background: rgba(255, 255, 255, 0.12);
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.3rem;
+}
+
+.skydive-tiptap-light .ProseMirror code {
+  background: #f5f5f5;
+}
+
+.skydive-tiptap .ProseMirror pre {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.82em;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.65rem;
+  overflow-x: auto;
+  margin: 0.4rem 0;
+}
+
+.skydive-tiptap-light .ProseMirror pre {
+  background: #171717;
+  color: #f5f5f5;
+}
+
+.skydive-tiptap .ProseMirror hr {
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  margin: 0.7rem 0;
+}
+
+.skydive-tiptap-light .ProseMirror hr {
+  border-top-color: #e5e5e5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

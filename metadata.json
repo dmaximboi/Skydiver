@@ -1,0 +1,6 @@
+{
+  "name": "SkyDive",
+  "description": "Minimalist monochrome AI-powered Android launcher prototype with natural-language task execution, interactive assistant eyes, notes, tasks, gallery, and communications.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

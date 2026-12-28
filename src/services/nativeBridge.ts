@@ -1,0 +1,138 @@
+/**
+ * Thin runtime bridge connecting the web launcher UI to the native Android APK
+ * wrapper (`window.NativeLauncher`) when installed on device. Gracefully falls
+ * back to real web URLs / localStorage usage tracking in browser preview.
+ */
+
+export interface NativeAppInfo {
+  packageName: string;
+  label: string;
+  category?: string;
+}
+
+export interface NativeLauncherBridge {
+  isNative?: () => boolean;
+  launchPackage?: (packageName: string) => boolean;
+  openIntent?: (uri: string) => boolean;
+  listInstalledApps?: () => string; // JSON array of NativeAppInfo
+  listGoogleApps?: () => string; // JSON array of NativeAppInfo
+  dial?: (number: string) => boolean;
+  composeSms?: (recipient: string, body: string) => boolean;
+  vibrate?: (ms: number) => void;
+  openAccessibilitySettings?: () => void;
+  openNotificationAccessSettings?: () => void;
+  openDefaultLauncherSettings?: () => void;
+}
+
+declare global {
+  interface Window {
+    NativeLauncher?: NativeLauncherBridge;
+  }
+}
+
+export function isNativeAndroid(): boolean {
+  try {
+    return Boolean(window.NativeLauncher && typeof window.NativeLauncher.launchPackage === "function");
+  } catch {
+    return false;
+  }
+}
+
+export interface GoogleAppEntry {
+  id: string;
+  label: string;
+  packageName: string;
+  url: string;
+}
+
+export const GOOGLE_APPS_CATALOG: GoogleAppEntry[] = [
+  { id: "gmail", label: "Gmail", packageName: "com.google.android.gm", url: "https://mail.google.com" },
+  { id: "calendar", label: "Calendar", packageName: "com.google.android.calendar", url: "https://calendar.google.com" },
+  { id: "location", label: "Maps", packageName: "com.google.android.apps.maps", url: "https://maps.google.com" },
+  { id: "playstore", label: "Play Store", packageName: "com.android.vending", url: "https://play.google.com/store" },
+  { id: "chrome", label: "Chrome", packageName: "com.android.chrome", url: "https://www.google.com" },
+  { id: "youtube", label: "YouTube", packageName: "com.google.android.youtube", url: "https://m.youtube.com" },
+  { id: "drive", label: "Drive", packageName: "com.google.android.apps.docs", url: "https://drive.google.com" },
+  { id: "docs", label: "Docs", packageName: "com.google.android.apps.docs.editors.docs", url: "https://docs.google.com" },
+  { id: "sheets", label: "Sheets", packageName: "com.google.android.apps.docs.editors.sheets", url: "https://sheets.google.com" },
+  { id: "photos", label: "Photos", packageName: "com.google.android.apps.photos", url: "https://photos.google.com" },
+  { id: "meet", label: "Meet", packageName: "com.google.android.apps.tachyon", url: "https://meet.google.com" },
+  { id: "keep", label: "Keep", packageName: "com.google.android.keep", url: "https://keep.google.com" },
+  { id: "translate", label: "Translate", packageName: "com.google.android.apps.translate", url: "https://translate.google.com" },
+  { id: "news", label: "News", packageName: "com.google.android.apps.magazines", url: "https://news.google.com" },
+];
+
+export function getDeviceGoogleApps(): GoogleAppEntry[] {
+  try {
+    if (window.NativeLauncher?.listGoogleApps) {
+      const raw = window.NativeLauncher.listGoogleApps();
+      const parsed = JSON.parse(raw) as NativeAppInfo[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map((app) => {
+          const known = GOOGLE_APPS_CATALOG.find((g) => g.packageName === app.packageName);
+          return {
+            id: known?.id || app.packageName,
+            label: app.label || known?.label || app.packageName,
+            packageName: app.packageName,
+            url: known?.url || `https://play.google.com/store/apps/details?id=${encodeURIComponent(app.packageName)}`,
+          };
+        });
+      }
+    }
+  } catch {
+    // Fall back to curated catalog when running outside APK
+  }
+  return GOOGLE_APPS_CATALOG;
+}
+
+export function launchNativeOrWeb(packageName: string, fallbackUrl: string): boolean {
+  try {
+    if (window.NativeLauncher?.launchPackage) {
+      const ok = window.NativeLauncher.launchPackage(packageName);
+      if (ok) return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  if (typeof window !== "undefined" && fallbackUrl) {
+    window.open(fallbackUrl, "_blank", "noopener,noreferrer");
+  }
+  return false;
+}
+
+// Persistent real app usage tracking for A-Z / Most Used / Recent sorting
+const USAGE_STORAGE_KEY = "launcher_app_usage_v1";
+
+export interface AppUsageRecord {
+  count: number;
+  lastUsed: number;
+}
+
+export function loadAppUsage(): Record<string, AppUsageRecord> {
+  try {
+    const raw = localStorage.getItem(USAGE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, AppUsageRecord>;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function recordAppLaunch(appId: string): Record<string, AppUsageRecord> {
+  const current = loadAppUsage();
+  const prev = current[appId] || { count: 0, lastUsed: 0 };
+  const next: Record<string, AppUsageRecord> = {
+    ...current,
+    [appId]: {
+      count: prev.count + 1,
+      lastUsed: Date.now(),
+    },
+  };
+  try {
+    localStorage.setItem(USAGE_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota errors
+  }
+  return next;
+}

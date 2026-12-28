@@ -1,0 +1,95 @@
+name: Build SkyDive APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build web launcher bundle
+        run: |
+          npm install
+          npm run build
+          rm -rf android/app/src/main/assets/www
+          mkdir -p android/app/src/main/assets/www
+          cp -r dist/* android/app/src/main/assets/www/
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Prepare persistent signing keystore (if configured)
+        id: signing
+        env:
+          SKYDIVE_KEYSTORE_BASE64: ${{ secrets.SKYDIVE_KEYSTORE_BASE64 }}
+          SKYDIVE_KEYSTORE_PASSWORD: ${{ secrets.SKYDIVE_KEYSTORE_PASSWORD }}
+          SKYDIVE_KEY_ALIAS: ${{ secrets.SKYDIVE_KEY_ALIAS }}
+          SKYDIVE_KEY_PASSWORD: ${{ secrets.SKYDIVE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SKYDIVE_KEYSTORE_BASE64" ] && [ -n "$SKYDIVE_KEYSTORE_PASSWORD" ] && [ -n "$SKYDIVE_KEY_ALIAS" ] && [ -n "$SKYDIVE_KEY_PASSWORD" ]; then
+            echo "$SKYDIVE_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/skydive.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Persistent signing keystore loaded."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets not set; building debug APK."
+          fi
+
+      - name: Build signed release APK
+        if: steps.signing.outputs.signed == 'true'
+        working-directory: android
+        env:
+          SKYDIVE_KEYSTORE_PATH: ${{ runner.temp }}/skydive.jks
+          SKYDIVE_KEYSTORE_PASSWORD: ${{ secrets.SKYDIVE_KEYSTORE_PASSWORD }}
+          SKYDIVE_KEY_ALIAS: ${{ secrets.SKYDIVE_KEY_ALIAS }}
+          SKYDIVE_KEY_PASSWORD: ${{ secrets.SKYDIVE_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/skydive-release.apk
+          keytool -list -v -keystore "${SKYDIVE_KEYSTORE_PATH}" -storepass "${SKYDIVE_KEYSTORE_PASSWORD}" -alias "${SKYDIVE_KEY_ALIAS}" | grep -E "Alias name:|SHA256:" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Build debug APK (fallback when signing secrets are not set)
+        if: steps.signing.outputs.signed != 'true'
+        working-directory: android
+        run: |
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/skydive-debug.apk
+          {
+            echo "## SkyDive APK Built (Debug Signature)"
+            echo "Add these 4 repository secrets under **Settings > Secrets and variables > Actions** for a persistent release signing key:"
+            echo "- \`SKYDIVE_KEYSTORE_BASE64\`"
+            echo "- \`SKYDIVE_KEYSTORE_PASSWORD\`"
+            echo "- \`SKYDIVE_KEY_ALIAS\` (use \`skydive\`)"
+            echo "- \`SKYDIVE_KEY_PASSWORD\`"
+            echo ""
+            echo "Generate your keystore once locally:"
+            echo "\`\`\`bash"
+            echo "keytool -genkeypair -v -keystore skydive.jks -keyalg RSA -keysize 2048 -validity 10000 -alias skydive"
+            echo "base64 -w 0 skydive.jks"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload downloadable SkyDive APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: skydive-apk
+          path: android/app/build/outputs/apk/skydive-*.apk
+          if-no-files-found: error

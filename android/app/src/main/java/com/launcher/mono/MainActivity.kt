@@ -1,0 +1,233 @@
+package com.launcher.mono
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.Settings
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.webkit.WebViewAssetLoader
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Lightweight, fast native Android launcher host for the monochrome AI launcher.
+ * Exposes `window.NativeLauncher` so the UI launches real installed APKs, reads
+ * Google apps dynamically, opens native dialer/SMS/intents, and navigates to
+ * Accessibility / Notification / Default Home settings.
+ */
+class MainActivity : ComponentActivity() {
+    private lateinit var webView: WebView
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        webView = WebView(this).apply {
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = true
+                cacheMode = WebSettings.LOAD_DEFAULT
+                mediaPlaybackRequiresUserGesture = false
+            }
+            addJavascriptInterface(NativeBridge(), "NativeLauncher")
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView,
+                    request: WebResourceRequest
+                ): WebResourceResponse? {
+                    val uri = request.url
+                    if (uri.host == "appassets.androidplatform.net") {
+                        val mappedPath = if (uri.path.isNullOrEmpty() || uri.path == "/") {
+                            "/www/index.html"
+                        } else {
+                            "/www${uri.path}"
+                        }
+                        val mappedUri = uri.buildUpon().path(mappedPath).build()
+                        return assetLoader.shouldInterceptRequest(mappedUri)
+                            ?: assetLoader.shouldInterceptRequest(
+                                uri.buildUpon().path("/www/index.html").build()
+                            )
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val uri = request?.url ?: return false
+                    return if (uri.host == "appassets.androidplatform.net") {
+                        false
+                    } else if (uri.scheme == "http" || uri.scheme == "https") {
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                        true
+                    } else {
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                        true
+                    }
+                }
+            }
+            loadUrl("https://appassets.androidplatform.net/")
+        }
+
+        setContentView(webView)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (webView.canGoBack()) {
+            webView.goBack()
+        }
+        // Home launchers stay on home instead of finishing.
+    }
+
+    inner class NativeBridge {
+        @JavascriptInterface
+        fun isNative(): Boolean = true
+
+        @JavascriptInterface
+        fun launchPackage(packageName: String): Boolean {
+            return runCatching {
+                val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun openIntent(uriString: String): Boolean {
+            return runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriString))
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun listInstalledApps(): String {
+            val pm = packageManager
+            val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(mainIntent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(mainIntent, 0)
+            }
+            val arr = JSONArray()
+            for (info in resolved.sortedBy { it.loadLabel(pm).toString().lowercase() }) {
+                val pkg = info.activityInfo.packageName
+                if (pkg == packageName) continue
+                arr.put(
+                    JSONObject().apply {
+                        put("packageName", pkg)
+                        put("label", info.loadLabel(pm).toString())
+                    }
+                )
+            }
+            return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun listGoogleApps(): String {
+            val googlePackages = listOf(
+                "com.google.android.gm",
+                "com.google.android.calendar",
+                "com.google.android.apps.maps",
+                "com.android.vending",
+                "com.android.chrome",
+                "com.google.android.youtube",
+                "com.google.android.apps.docs",
+                "com.google.android.apps.docs.editors.docs",
+                "com.google.android.apps.docs.editors.sheets",
+                "com.google.android.apps.photos",
+                "com.google.android.apps.tachyon",
+                "com.google.android.keep",
+                "com.google.android.apps.translate",
+                "com.google.android.apps.magazines"
+            )
+            val pm = packageManager
+            val arr = JSONArray()
+            for (pkg in googlePackages) {
+                val appInfo = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: continue
+                arr.put(
+                    JSONObject().apply {
+                        put("packageName", pkg)
+                        put("label", pm.getApplicationLabel(appInfo).toString())
+                    }
+                )
+            }
+            return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun dial(number: String): Boolean {
+            return runCatching {
+                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+                true
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun composeSms(recipient: String, body: String): Boolean {
+            return runCatching {
+                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$recipient")).apply {
+                    putExtra("sms_body", body)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+                true
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun vibrate(ms: Long) {
+            runCatching {
+                val v = getSystemService(Vibrator::class.java) ?: return
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(VibrationEffect.createOneShot(ms.coerceIn(5, 80), VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    v.vibrate(ms.coerceIn(5, 80))
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openAccessibilitySettings() {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+
+        @JavascriptInterface
+        fun openNotificationAccessSettings() {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+
+        @JavascriptInterface
+        fun openDefaultLauncherSettings() {
+            startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+}
