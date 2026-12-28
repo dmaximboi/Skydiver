@@ -21,9 +21,9 @@ import type {
 import { DEFAULT_KEYPAD_LAYOUT } from "../../services/skydiveStore";
 import { BrandLogo } from "../common/BrandLogo";
 import {
-  fetchAIHealth,
+  editAIKey,
+  hasAIKey,
   testAIProviderConnection,
-  type AIHealthResponse,
 } from "../../services/aiService";
 import { MonoSwitch } from "../ui/MonoSwitch";
 import { BuiltInKeypad } from "../home/BuiltInKeypad";
@@ -52,7 +52,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onBack,
 }) => {
   const [activeTab, setActiveTab] = useState<string>(initialTab);
-  const [health, setHealth] = useState<AIHealthResponse | null>(null);
+  const [, setKeyVersion] = useState(0);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{
     ok: boolean;
@@ -64,7 +64,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   }, [initialTab]);
 
   useEffect(() => {
-    fetchAIHealth().then(setHealth);
+    const refresh = () => setKeyVersion((v) => v + 1);
+    window.addEventListener("skydive-keys-changed", refresh);
+    return () => window.removeEventListener("skydive-keys-changed", refresh);
   }, []);
 
   const handleTest = async () => {
@@ -487,13 +489,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <div className="divide-y divide-[#E5E5E5] border border-[#E5E5E5] rounded-xl overflow-hidden">
                     {(
                       [
-                        { id: "gemini", label: "Google Gemini (Built-in)" },
+                        { id: "gemini", label: "Google Gemini" },
                         { id: "claude", label: "Anthropic Claude" },
                         { id: "openai", label: "OpenAI" },
                         { id: "deepseek", label: "DeepSeek" },
                       ] as const
                     ).map((p) => {
-                      const configured = health?.providers?.[p.id]?.configured;
+                      const configured = hasAIKey(p.id);
                       const active = settings.aiProvider === p.id;
                       return (
                         <button
@@ -517,11 +519,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                               {p.label}
                             </p>
                             <p className="text-[10.5px] opacity-70">
-                              {p.id === "gemini"
-                                ? "Environment ready"
-                                : configured
-                                  ? "Server credential configured"
-                                  : "Requires server secret"}
+                              {configured ? "Your key is saved" : "No key added"}
                             </p>
                           </div>
                           {active && <Check className="w-4 h-4 shrink-0" />}
@@ -556,6 +554,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     The assistant has direct access to launcher layout, wallpapers,
                     keypad sizing, Quick Notes, saved Notes, Tasks, notifications,
                     Artifact Studio, and Phone Intelligence.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!editAIKey(settings.aiProvider)) {
+                        setTestResult({ ok: false, message: "Add your key inside the Android app." });
+                      }
+                    }}
+                    className="w-full py-2.5 rounded-xl border border-[#171717] text-[12.5px] font-semibold"
+                  >
+                    Add or Change My API Key
+                  </button>
+                  <p className="text-[11.5px] text-[#A3A3A3]">
+                    Your key is encrypted on this phone and sent only to the provider you choose.
                   </p>
                   <button
                     type="button"

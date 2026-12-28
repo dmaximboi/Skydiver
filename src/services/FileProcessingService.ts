@@ -1,6 +1,6 @@
 import type { IndexedFileMetadata, SkyDiveArtifact } from "../types/skydive";
 import { parseOriginalIndexedFile } from "./DocumentParserService";
-import { apiUrl } from "./apiUrl";
+import { summarizeContent } from "./aiService";
 
 export interface ProcessingProgress {
   stage: "Reading" | "Chunking" | "Summarizing" | "Completed" | "Error";
@@ -52,21 +52,12 @@ export async function summarizeIndexedFile(params: {
     message: "Generating concise summary with SkyDive AI...",
   });
 
-  const res = await fetch(apiUrl("/api/ai/summarize"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      title: parsed.fileName,
-      kind: "document",
-      chunks,
-      question,
-    }),
+  const summary = await summarizeContent({
+    title: parsed.fileName,
+    kind: "document",
+    chunks,
+    question,
   });
-
-  const data = (await res.json()) as { summary?: string; error?: string };
-  if (!res.ok || !data.summary) {
-    throw new Error(data.error || "Failed to summarize document.");
-  }
 
   onProgress?.({
     stage: "Completed",
@@ -75,7 +66,7 @@ export async function summarizeIndexedFile(params: {
   });
 
   return {
-    summary: data.summary,
+    summary: summary,
     extractedPreview: parsed.extractedText.slice(0, 800),
     chunkCount: chunks.length,
   };

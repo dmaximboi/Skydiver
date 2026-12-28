@@ -19,6 +19,10 @@ export interface NativeLauncherBridge {
   dial?: (number: string) => boolean;
   composeSms?: (recipient: string, body: string) => boolean;
   vibrate?: (ms: number) => void;
+  claimToken?: () => string;
+  hasAIKey?: (provider: string) => boolean;
+  editAIKey?: (token: string, provider: string) => void;
+  aiRequest?: (token: string, provider: string, body: string, requestId: string) => void;
   saveFile?: (base64: string, fileName: string, mimeType: string) => boolean;
   openAccessibilitySettings?: () => void;
   openNotificationAccessSettings?: () => void;
@@ -28,6 +32,7 @@ export interface NativeLauncherBridge {
 declare global {
   interface Window {
     NativeLauncher?: NativeLauncherBridge;
+    __skydiveAIResult?: (id: string, status: number, base64Body: string) => void;
   }
 }
 

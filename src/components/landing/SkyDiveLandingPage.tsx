@@ -786,9 +786,9 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
               </h2>
             </div>
             <p className="lg:col-span-5 text-[14.5px] leading-[1.6] text-[#A3A3A3]">
-              Every adapter runs server-side with full access to notes, TipTap quick
+              Each user adds their own key, encrypted on their phone, with full access to notes, TipTap quick
               notes, tasks, files, wallpaper framing, keypad dimensions, and Artifact
-              Studio documents. Private keys are never bundled into the APK.
+              Studio documents. No keys are bundled into the APK.
             </p>
           </div>
 

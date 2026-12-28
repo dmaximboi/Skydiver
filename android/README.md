@@ -37,9 +37,5 @@ If those secrets are not configured yet, GitHub Actions still builds and uploads
 2. Copy `dist/` into `android/app/src/main/assets/www/`.
 3. Open `/android` in Android Studio (or run `gradle assembleRelease` / `gradle assembleDebug` with Gradle 8.10.2 and JDK 17).
 
-## Plug-and-Play AI Keys
-Set any combination of these server environment variables (never store private API keys inside the APK):
-- `GEMINI_API_KEY`
-- `OPENAI_API_KEY`
-- `ANTHROPIC_API_KEY`
-- `DEEPSEEK_API_KEY`
+## AI Keys
+Each user adds their own Gemini, OpenAI, Claude or DeepSeek key under **Settings > AI**. Keys are encrypted with the Android Keystore and sent only to that provider. Never put a key in the repository or the APK.

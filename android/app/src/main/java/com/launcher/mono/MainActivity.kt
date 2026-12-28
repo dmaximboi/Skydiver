@@ -2,6 +2,7 @@ package com.launcher.mono
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,6 +14,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.MediaStore
 import android.provider.Settings
+import android.text.InputType
 import android.util.Base64
 import android.webkit.GeolocationPermissions
 import android.webkit.ValueCallback
@@ -23,6 +25,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +34,8 @@ import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
+import kotlin.concurrent.thread
 
 /**
  * Lightweight, fast native Android launcher host for the monochrome AI launcher.
@@ -40,6 +45,9 @@ import java.io.File
  */
 class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
+
+    private val keyStore by lazy { AIKeyStore(this) }
+    @Volatile private var bridgeToken: String? = null
 
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -79,6 +87,10 @@ class MainActivity : ComponentActivity() {
             }
             addJavascriptInterface(NativeBridge(), "NativeLauncher")
             webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    bridgeToken = null
+                }
+
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: WebResourceRequest
@@ -238,6 +250,58 @@ class MainActivity : ComponentActivity() {
                 )
             }
             return arr.toString()
+        }
+
+        /** Hands the session token to the first caller per page load (the app itself). */
+        @JavascriptInterface
+        @Synchronized
+        fun claimToken(): String {
+            if (bridgeToken != null) return ""
+            return UUID.randomUUID().toString().also { bridgeToken = it }
+        }
+
+        @JavascriptInterface
+        fun hasAIKey(provider: String): Boolean = keyStore.has(provider)
+
+        /** The key is typed into a native dialog, so web content never sees it. */
+        @JavascriptInterface
+        fun editAIKey(token: String, provider: String) {
+            if (token != bridgeToken || provider !in AIClient.ENDPOINTS) return
+            runOnUiThread {
+                val input = EditText(this@MainActivity).apply {
+                    hint = "Paste your $provider API key"
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                }
+                val refresh = {
+                    webView.evaluateJavascript("window.dispatchEvent(new Event('skydive-keys-changed'))", null)
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Your API key")
+                    .setView(input)
+                    .setPositiveButton("Save") { _, _ ->
+                        val key = input.text.toString().trim()
+                        if (key.isNotEmpty()) keyStore.save(provider, key)
+                        refresh()
+                    }
+                    .setNeutralButton("Remove") { _, _ ->
+                        keyStore.remove(provider)
+                        refresh()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
+
+        @JavascriptInterface
+        fun aiRequest(token: String, provider: String, body: String, requestId: String) {
+            if (token != bridgeToken || !requestId.matches(Regex("[A-Za-z0-9_]+"))) return
+            thread {
+                val (status, response) = AIClient.post(provider, keyStore.read(provider), body)
+                val encoded = Base64.encodeToString(response.toByteArray(), Base64.NO_WRAP)
+                runOnUiThread {
+                    webView.evaluateJavascript("window.__skydiveAIResult('$requestId', $status, '$encoded')", null)
+                }
+            }
         }
 
         @JavascriptInterface
