@@ -192,3 +192,13 @@ export function getNativeNotifications(): Array<{ id: string; app: string; title
     return Array.isArray(parsed) ? parsed : [];
   } catch { return []; }
 }
+
+export function dialNativeNumber(number: string): boolean {
+  try { return window.NativeLauncher?.dial?.(number) ?? false; } catch { return false; }
+}
+export function composeNativeSms(number: string, body: string): boolean {
+  try { return window.NativeLauncher?.composeSms?.(number, body) ?? false; } catch { return false; }
+}
+export function openNativeIntent(uri: string): boolean {
+  try { return window.NativeLauncher?.openIntent?.(uri) ?? false; } catch { return false; }
+}
