@@ -156,20 +156,6 @@ export const CONTACTS_LIST: SkyDiveContact[] = [];
 
 export const RECENT_MUSIC_TRACKS: MusicTrack[] = [];
 
-function createMonochromePhotoSvg(
-  variant: "architecture" | "portrait" | "horizon" | "studio" | "street" | "still"
-): string {
-  const svgs: Record<typeof variant, string> = {
-    architecture: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#171717"/><polygon points="40,300 180,40 310,300" fill="#262626"/><polygon points="180,40 310,300 400,300 400,80" fill="#F5F5F5"/><line x1="180" y1="40" x2="180" y2="300" stroke="#000000" stroke-width="2"/><circle cx="85" cy="75" r="22" fill="#E5E5E5"/></svg>`,
-    portrait: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#E5E5E5"/><rect x="0" y="0" width="220" height="300" fill="#171717"/><circle cx="200" cy="115" r="46" fill="#FFFFFF"/><path d="M120 290 C120 205, 280 205, 280 290 Z" fill="#262626"/></svg>`,
-    horizon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="175" fill="#F5F5F5"/><rect y="175" width="400" height="125" fill="#171717"/><path d="M0 175 Q110 120 220 175 T400 175" fill="#A3A3A3"/><circle cx="315" cy="68" r="26" fill="#171717"/></svg>`,
-    studio: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#F5F5F5"/><rect x="70" y="55" width="260" height="190" rx="18" fill="#171717"/><circle cx="150" cy="150" r="34" fill="#FFFFFF"/><circle cx="250" cy="150" r="34" fill="#FFFFFF"/><circle cx="154" cy="150" r="12" fill="#000000"/><circle cx="254" cy="150" r="12" fill="#000000"/></svg>`,
-    street: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#262626"/><rect x="30" y="40" width="90" height="260" fill="#171717"/><rect x="145" y="90" width="110" height="210" fill="#E5E5E5"/><rect x="280" y="20" width="90" height="280" fill="#000000"/><line x1="0" y1="265" x2="400" y2="265" stroke="#FFFFFF" stroke-width="3" stroke-dasharray="18 12"/></svg>`,
-    still: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#FFFFFF"/><circle cx="200" cy="150" r="88" fill="#171717"/><circle cx="200" cy="150" r="56" fill="#F5F5F5"/><circle cx="200" cy="150" r="22" fill="#000000"/></svg>`,
-  };
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svgs[variant])}`;
-}
-
 export const INITIAL_GALLERY_PHOTOS: SkyDivePhoto[] = [];
 
 export function loadFromStorage<T>(key: keyof typeof STORAGE_KEYS, fallback: T): T {
