@@ -26,6 +26,8 @@ export interface NativeLauncherBridge {
   aiRequest?: (token: string, provider: string, body: string, requestId: string) => void;
   saveFile?: (base64: string, fileName: string, mimeType: string) => boolean;
   openDefaultLauncherSettings?: () => void;
+  openCamera?: () => boolean;
+  openGallery?: () => boolean;
 }
 
 declare global {
@@ -67,6 +69,16 @@ export const GOOGLE_APPS_CATALOG: GoogleAppEntry[] = [
   { id: "news", label: "News", packageName: "com.google.android.apps.magazines", url: "https://news.google.com" },
 ];
 
+export function getInstalledDeviceApps(): NativeAppInfo[] {
+  try {
+    const raw = window.NativeLauncher?.listInstalledApps?.();
+    const parsed = raw ? JSON.parse(raw) as NativeAppInfo[] : [];
+    return Array.isArray(parsed) ? parsed.filter((app) => app.packageName && app.label) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function getDeviceGoogleApps(): GoogleAppEntry[] {
   try {
     if (window.NativeLauncher?.listGoogleApps) {
@@ -87,7 +99,7 @@ export function getDeviceGoogleApps(): GoogleAppEntry[] {
   } catch {
     // Fall back to curated catalog when running outside APK
   }
-  return GOOGLE_APPS_CATALOG;
+  return [];
 }
 
 export function launchNativeOrWeb(packageName: string, fallbackUrl: string): boolean {
@@ -99,8 +111,11 @@ export function launchNativeOrWeb(packageName: string, fallbackUrl: string): boo
   } catch {
     // Fallback below
   }
-  if (typeof window !== "undefined" && fallbackUrl) {
+  // In the installed launcher, an unavailable package is an unavailable app.
+  // Only browser previews may use the corresponding web destination.
+  if (!isNativeAndroid() && typeof window !== "undefined" && fallbackUrl) {
     window.open(fallbackUrl, "_blank", "noopener,noreferrer");
+    return true;
   }
   return false;
 }
