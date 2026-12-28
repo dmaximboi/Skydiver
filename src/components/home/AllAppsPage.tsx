@@ -3,24 +3,19 @@ import {
   Activity,
   AppWindow,
   Bell,
-  CalendarDays,
   Camera,
   CheckSquare,
   ChevronLeft,
   Code2,
   FileText,
   FolderSearch,
-  Globe,
   HardDrive,
   Image as ImageIcon,
-  Mail,
-  MapPin,
   MessageCircle,
   MessageSquare,
   Newspaper,
   Palette,
   Phone,
-  Play,
   Search,
   Settings,
   SlidersHorizontal,
@@ -30,7 +25,6 @@ import type { GoogleShortcutId, LauncherScreen } from "../../types/skydive";
 import type { PhoneIntelTab } from "../intelligence/PhoneIntelligenceScreen";
 import {
   getInstalledDeviceApps,
-  openNativeIntent,
   loadAppUsage,
   recordAppLaunch,
   type AppUsageRecord,
@@ -40,7 +34,6 @@ import {
 interface AllAppsPageProps {
   onGoHome: () => void;
   onNavigate: (screen: LauncherScreen) => void;
-  onOpenGoogle: (id: GoogleShortcutId) => void;
   onOpenPhoneIntelTab: (tab: PhoneIntelTab) => void;
   onOpenSensorTools: () => void;
   counts: {
@@ -53,7 +46,7 @@ interface AllAppsPageProps {
   };
 }
 
-type AppGroup = "Workspace" | "Communication" | "Google & Web" | "System & Tools" | "Android Apps";
+type AppGroup = "Workspace" | "Communication" | "System & Tools" | "Android Apps";
 type SortMode = "groups" | "az" | "mostUsed" | "recent";
 
 interface AppEntry {
@@ -68,7 +61,6 @@ interface AppEntry {
 const GROUP_ORDER: AppGroup[] = [
   "Workspace",
   "Communication",
-  "Google & Web",
   "System & Tools",
   "Android Apps",
 ];
@@ -83,7 +75,6 @@ const SORT_OPTIONS: Array<{ id: SortMode; label: string }> = [
 export const AllAppsPage: React.FC<AllAppsPageProps> = ({
   onGoHome,
   onNavigate,
-  onOpenGoogle,
   onOpenPhoneIntelTab,
   onOpenSensorTools,
   counts,
@@ -174,46 +165,7 @@ export const AllAppsPage: React.FC<AllAppsPageProps> = ({
         Icon: MessageSquare,
         onLaunch: () => launchApp("message", () => onNavigate("message")),
       },
-      {
-        id: "gmail",
-        name: "Gmail",
-        subtitle: "Inbox shortcut",
-        group: "Communication",
-        Icon: Mail,
-        onLaunch: () => launchApp("gmail", () => onOpenGoogle("gmail")),
-      },
-      {
-        id: "calendar",
-        name: "Calendar",
-        subtitle: "Schedule",
-        group: "Google & Web",
-        Icon: CalendarDays,
-        onLaunch: () => launchApp("calendar", () => onOpenGoogle("calendar")),
-      },
-      {
-        id: "location",
-        name: "Maps",
-        subtitle: "Location intent",
-        group: "Google & Web",
-        Icon: MapPin,
-        onLaunch: () => launchApp("location", () => onOpenGoogle("location")),
-      },
-      {
-        id: "playstore",
-        name: "Play Store",
-        subtitle: "Android apps",
-        group: "Google & Web",
-        Icon: Play,
-        onLaunch: () => launchApp("playstore", () => onOpenGoogle("playstore")),
-      },
-      {
-        id: "browser",
-        name: "Web Search",
-        subtitle: "Google Search",
-        group: "Google & Web",
-        Icon: Globe,
-        onLaunch: () => launchApp("browser", () => { if (!openNativeIntent("https://www.google.com")) window.alert("No browser could open Google Search."); }),
-      },
+
       {
         id: "themeUI",
         name: "Theme & Wallpapers",
@@ -291,7 +243,6 @@ export const AllAppsPage: React.FC<AllAppsPageProps> = ({
       counts.photos,
       counts.tasksPending,
       onNavigate,
-      onOpenGoogle,
       onOpenPhoneIntelTab,
       onOpenSensorTools,
     ]
