@@ -2016,8 +2016,7 @@ export default function App() {
               <AllAppsPage
                 onGoHome={() => setHomePage("home")}
                 onNavigate={handleNavigate}
-                onOpenGoogle={(id) => setGoogleSheet(id)}
-                onOpenPhoneIntelTab={(tab) => {
+                                onOpenPhoneIntelTab={(tab) => {
                   setPhoneIntelTab(tab);
                   setScreen("phoneIntelligence");
                 }}
