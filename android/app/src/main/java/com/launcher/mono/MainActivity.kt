@@ -13,6 +13,7 @@ import android.os.Environment
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.MediaStore
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.InputType
 import android.util.Base64
@@ -76,6 +77,12 @@ class MainActivity : ComponentActivity() {
                 }
             }.toTypedArray()
             if (grantedResources.isNotEmpty()) request.grant(grantedResources) else request.deny()
+        }
+    }
+
+    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            webView.evaluateJavascript("window.dispatchEvent(new Event('skydive-contacts-changed'))", null)
         }
     }
 
@@ -384,6 +391,66 @@ class MainActivity : ComponentActivity() {
             }
             return saved
         }
+
+        @JavascriptInterface
+        fun hasContactsPermission(): Boolean =
+            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+        @JavascriptInterface
+        fun requestContactsPermission(): Boolean {
+            if (hasContactsPermission()) return true
+            runOnUiThread { contactsPermission.launch(Manifest.permission.READ_CONTACTS) }
+            return false
+        }
+
+        @JavascriptInterface
+        fun listContacts(): String {
+            if (!hasContactsPermission()) return "[]"
+            val result = JSONArray()
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                null,
+                null,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE NOCASE ASC"
+            )?.use { cursor ->
+                val idIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                val nameIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val seen = HashSet<String>()
+                while (cursor.moveToNext() && result.length() < 500) {
+                    val id = cursor.getString(idIndex) ?: continue
+                    val number = cursor.getString(numberIndex)?.trim().orEmpty()
+                    val name = cursor.getString(nameIndex)?.trim().orEmpty()
+                    val unique = "$id:$number"
+                    if (name.isBlank() || number.isBlank() || !seen.add(unique)) continue
+                    result.put(JSONObject().apply {
+                        put("id", unique)
+                        put("name", name)
+                        put("phone", number)
+                        put("role", "Contact")
+                        put("lastContacted", "")
+                    })
+                }
+            }
+            return result.toString()
+        }
+
+        @JavascriptInterface
+        fun openNotificationAccessSettings() {
+            runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+
+        @JavascriptInterface
+        fun hasNotificationAccess(): Boolean = SkyDiveNotificationListener.hasAccess(this@MainActivity)
+
+        @JavascriptInterface
+        fun listNotifications(): String = SkyDiveNotificationListener.readStored(this@MainActivity)
 
         @JavascriptInterface
         fun dial(number: String): Boolean {
