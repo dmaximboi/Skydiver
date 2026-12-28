@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Battery,
-  Wifi,
-  Signal,
   ChevronLeft,
   Circle,
   MapPin,
@@ -116,6 +114,7 @@ import { apiUrl } from "./services/apiUrl";
 import {
   composeNativeSms,
   dialNativeNumber,
+  getNativeBatteryLevel,
   getNativeContacts,
   getNativeNotifications,
   hasNativeContactsPermission,
@@ -140,6 +139,7 @@ export default function App() {
       : { width: 390, height: 844 }
   );
   const [screen, setScreen] = useState<LauncherScreen>("home");
+  const [batteryLevel, setBatteryLevel] = useState<number | null>(() => getNativeBatteryLevel());
   const [showStartup, setShowStartup] = useState(true);
   const [settingsInitialTab, setSettingsInitialTab] = useState<string>("general");
   const [homePage, setHomePage] = useState<HomePageId>("home");
@@ -156,6 +156,13 @@ export default function App() {
   useEffect(() => {
     const timeout = window.setTimeout(() => setShowStartup(false), 2200);
     return () => window.clearTimeout(timeout);
+  }, []);
+
+  useEffect(() => {
+    const refreshBattery = () => setBatteryLevel(getNativeBatteryLevel());
+    refreshBattery();
+    const interval = window.setInterval(refreshBattery, 30000);
+    return () => window.clearInterval(interval);
   }, []);
 
   const isLandscape = viewport.width > viewport.height && viewport.width >= 520;
@@ -1735,9 +1742,7 @@ export default function App() {
             isSplitHome || isDarkStatus ? "text-[#FFFFFF]" : "text-[#171717]"
           }`}
         >
-          <Signal className="w-3.5 h-3.5" />
-          <Wifi className="w-3.5 h-3.5" />
-          <span className="font-mono-tabular text-[10.5px]">92%</span>
+          {batteryLevel !== null && <span className="font-mono-tabular text-[10.5px]">{batteryLevel}%</span>}
           <Battery className="w-4 h-4" />
         </div>
       </div>
