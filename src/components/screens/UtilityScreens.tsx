@@ -27,6 +27,8 @@ import {
   loadAppUsage,
   recordAppLaunch,
   type AppUsageRecord,
+  getInstalledDeviceApps,
+  type NativeAppInfo,
 } from "../../services/nativeBridge";
 
 export const CameraScreen: React.FC<{
@@ -161,7 +163,7 @@ export const CameraScreen: React.FC<{
   );
 };
 
-type DrawerGroup = "Workspace" | "Communication" | "Google & Web" | "System & Tools";
+type DrawerGroup = "Workspace" | "Communication" | "Google & Web" | "System & Tools" | "Android Apps";
 type DrawerSortMode = "groups" | "az" | "mostUsed" | "recent";
 
 const DRAWER_GROUP_ORDER: DrawerGroup[] = [
@@ -169,6 +171,7 @@ const DRAWER_GROUP_ORDER: DrawerGroup[] = [
   "Communication",
   "Google & Web",
   "System & Tools",
+  "Android Apps",
 ];
 
 const SORT_TABS: Array<{ id: DrawerSortMode; label: string }> = [
@@ -184,6 +187,7 @@ export const AppDrawerScreen: React.FC<{
   onBack: () => void;
 }> = ({ onNavigate, onOpenGoogle, onBack }) => {
   const [query, setQuery] = useState("");
+  const [deviceApps] = useState<NativeAppInfo[]>(() => getInstalledDeviceApps());
   const [sortMode, setSortMode] = useState<DrawerSortMode>("groups");
   const [usage, setUsage] = useState<Record<string, AppUsageRecord>>(() =>
     loadAppUsage()
@@ -212,14 +216,21 @@ export const AppDrawerScreen: React.FC<{
       { id: "conversations", name: "Conversations", subtitle: "AI threads", group: "Communication", Icon: MessageCircle, action: () => launch("conversations", () => onNavigate("conversations")) },
       { id: "call", name: "Call", subtitle: "Dialer & contacts", group: "Communication", Icon: Phone, action: () => launch("call", () => onNavigate("call")) },
       { id: "message", name: "Message", subtitle: "SMS & drafts", group: "Communication", Icon: MessageSquare, action: () => launch("message", () => onNavigate("message")) },
-      { id: "gmail", name: "Gmail", subtitle: "Inbox shortcut", group: "Communication", Icon: Mail, action: () => launch("gmail", () => onOpenGoogle("gmail")) },
-      { id: "calendar", name: "Calendar", subtitle: "Schedule", group: "Google & Web", Icon: CalendarDays, action: () => launch("calendar", () => onOpenGoogle("calendar")) },
-      { id: "location", name: "Maps", subtitle: "Location intent", group: "Google & Web", Icon: MapPin, action: () => launch("location", () => onOpenGoogle("location")) },
-      { id: "playstore", name: "Play Store", subtitle: "Android apps", group: "Google & Web", Icon: Play, action: () => launch("playstore", () => onOpenGoogle("playstore")) },
+      ...deviceApps.map((app) => ({
+        id: "android:" + app.packageName,
+        name: app.label,
+        subtitle: app.packageName,
+        group: "Android Apps" as const,
+        Icon: AppWindow,
+        action: () => launch("android:" + app.packageName, () => {
+          const opened = window.NativeLauncher?.launchPackage?.(app.packageName) ?? false;
+          if (!opened) window.alert(app.label + " could not be opened. It may have been removed or disabled.");
+        }),
+      })),
       { id: "themeUI", name: "Theme & Wallpapers", subtitle: "Layout & framing", group: "System & Tools", Icon: Palette, action: () => launch("themeUI", () => onNavigate("themeUI")) },
       { id: "settings", name: "Settings", subtitle: "System, keyboard & AI", group: "System & Tools", Icon: Settings, action: () => launch("settings", () => onNavigate("settings")) },
     ],
-    [onNavigate, onOpenGoogle]
+    [deviceApps, onNavigate]
   );
 
   const filtered = useMemo(() => {
