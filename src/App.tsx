@@ -1589,7 +1589,7 @@ export default function App() {
         autoVoiceResponseRef.current = false;
         liveVoiceActiveRef.current = false;
         setLiveTask({
-          id: \`mic-\${Date.now()}\`,
+          id: `mic-${Date.now()}`,
           title: "Voice Input",
           description: msg,
           status: "Failed",
@@ -1629,7 +1629,7 @@ export default function App() {
     }
     if (!settings.permissions.microphone) {
       setLiveTask({
-        id: \`perm-\${Date.now()}\`,
+        id: `perm-${Date.now()}`,
         title: "Microphone Permission",
         description: "Microphone access is currently disabled.",
         status: "Waiting for permission",
