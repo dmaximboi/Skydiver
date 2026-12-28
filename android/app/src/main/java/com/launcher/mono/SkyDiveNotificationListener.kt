@@ -14,7 +14,7 @@ class SkyDiveNotificationListener : NotificationListenerService() {
         val body = extras.getCharSequence("android.text")?.toString()?.trim().orEmpty()
         if (title.isBlank() && body.isBlank()) return
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val current = runCatching { JSONArray(prefs.getString(KEY, "[]")) }.getOrElse { JSONArray() }
+        val current = runCatching { JSONArray(prefs.getString(KEY, "[]") ?: "[]") }.getOrElse { JSONArray() }
         val item = JSONObject().apply {
             put("id", sbn.key)
             put("packageName", sbn.packageName)
