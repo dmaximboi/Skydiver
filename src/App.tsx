@@ -2188,7 +2188,6 @@ export default function App() {
         {screen === "appDrawer" && (
           <AppDrawerScreen
             onNavigate={handleNavigate}
-            onOpenGoogle={(id) => setGoogleSheet(id)}
             onBack={() => setScreen("home")}
           />
         )}
