@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import {
   Activity,
+  AppWindow,
   Bell,
   CalendarDays,
   Camera,
@@ -28,9 +29,11 @@ import {
 import type { GoogleShortcutId, LauncherScreen } from "../../types/skydive";
 import type { PhoneIntelTab } from "../intelligence/PhoneIntelligenceScreen";
 import {
+  getInstalledDeviceApps,
   loadAppUsage,
   recordAppLaunch,
   type AppUsageRecord,
+  type NativeAppInfo,
 } from "../../services/nativeBridge";
 
 interface AllAppsPageProps {
@@ -49,7 +52,7 @@ interface AllAppsPageProps {
   };
 }
 
-type AppGroup = "Workspace" | "Communication" | "Google & Web" | "System & Tools";
+type AppGroup = "Workspace" | "Communication" | "Google & Web" | "System & Tools" | "Android Apps";
 type SortMode = "groups" | "az" | "mostUsed" | "recent";
 
 interface AppEntry {
@@ -66,6 +69,7 @@ const GROUP_ORDER: AppGroup[] = [
   "Communication",
   "Google & Web",
   "System & Tools",
+  "Android Apps",
 ];
 
 const SORT_OPTIONS: Array<{ id: SortMode; label: string }> = [
@@ -84,6 +88,7 @@ export const AllAppsPage: React.FC<AllAppsPageProps> = ({
   counts,
 }) => {
   const [query, setQuery] = useState("");
+  const [deviceApps] = useState<NativeAppInfo[]>(() => getInstalledDeviceApps());
   const [sortMode, setSortMode] = useState<SortMode>("groups");
   const [usage, setUsage] = useState<Record<string, AppUsageRecord>>(() =>
     loadAppUsage()
@@ -264,8 +269,20 @@ export const AllAppsPage: React.FC<AllAppsPageProps> = ({
         Icon: Activity,
         onLaunch: () => launchApp("status", onOpenSensorTools),
       },
+      ...deviceApps.map((app) => ({
+        id: `android:${app.packageName}`,
+        name: app.label,
+        subtitle: app.packageName,
+        group: "Android Apps" as const,
+        Icon: AppWindow,
+        onLaunch: () => launchApp(`android:${app.packageName}`, () => {
+          const opened = window.NativeLauncher?.launchPackage?.(app.packageName) ?? false;
+          if (!opened) window.alert(`${app.label} could not be opened. It may have been removed or disabled.`);
+        }),
+      })),
     ],
     [
+      deviceApps,
       counts.artifacts,
       counts.conversations,
       counts.indexedFiles,
