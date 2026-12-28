@@ -144,172 +144,17 @@ export const DEFAULT_SETTINGS: SkyDiveSettings = {
   },
 };
 
-export const INITIAL_NOTES: SkyDiveNote[] = [
-  {
-    id: "note-1",
-    title: "SkyDive Architecture Brief",
-    content:
-      "Core launcher split: 66% light field, 34% dark charcoal field. Natural language commands route through the permission-gated Android Action Executor.",
-    pinned: true,
-    source: "manual",
-    category: "System",
-    updatedAt: "Today, 9:15 AM",
-  },
-  {
-    id: "note-2",
-    title: "Weekly Studio Essentials",
-    content:
-      "1. Sketch monochrome widget grids\n2. Calibrate eye tracking damping\n3. Test offline voice transcription queue",
-    pinned: false,
-    source: "ai",
-    category: "Workspace",
-    updatedAt: "Yesterday",
-  },
-];
+export const INITIAL_NOTES: SkyDiveNote[] = [];
 
-export const INITIAL_TASKS: SkyDiveTask[] = [
-  {
-    id: "task-1",
-    title: "Computer class at 2:00 PM",
-    description: "Bring tablet and launcher design notes.",
-    completed: false,
-    dueLabel: "Today 2:00 PM",
-    source: "manual",
-    createdAt: "Today, 8:45 AM",
-  },
-  {
-    id: "task-2",
-    title: "Review incoming project emails",
-    description: "Check Gmail thread from design lead.",
-    completed: false,
-    dueLabel: "Today 4:30 PM",
-    source: "ai",
-    createdAt: "Today, 9:20 AM",
-  },
-  {
-    id: "task-3",
-    title: "Sync morning voice memo",
-    description: "Saved transcription to Notes.",
-    completed: true,
-    dueLabel: "Yesterday",
-    source: "manual",
-    createdAt: "Yesterday",
-  },
-];
+export const INITIAL_TASKS: SkyDiveTask[] = [];
 
-export const INITIAL_NOTIFICATIONS: SkyDiveNotificationItem[] = [
-  {
-    id: "notif-1",
-    app: "WhatsApp",
-    title: "WhatsApp",
-    body: "3 new messages",
-    time: "9:56 AM",
-    unread: true,
-  },
-  {
-    id: "notif-2",
-    app: "Gmail",
-    title: "Gmail",
-    body: "Project update",
-    time: "9:20 AM",
-    unread: true,
-  },
-  {
-    id: "notif-3",
-    app: "Task Reminder",
-    title: "Task Reminder",
-    body: "Computer class at 2:00 PM",
-    time: "8:45 AM",
-    unread: true,
-  },
-  {
-    id: "notif-4",
-    app: "Calendar",
-    title: "Calendar",
-    body: "Design sync in 45 min",
-    time: "8:10 AM",
-    unread: false,
-  },
-];
+export const INITIAL_NOTIFICATIONS: SkyDiveNotificationItem[] = [];
 
-export const INITIAL_CONVERSATIONS: SkyDiveConversation[] = [
-  {
-    id: "conv-1",
-    title: "Launcher Setup & Briefing",
-    provider: "gemini",
-    updatedAt: "Today, 9:30 AM",
-    messages: [
-      {
-        id: "msg-1",
-        role: "user",
-        content: "Summarize what is on my schedule today.",
-        timestamp: "9:30 AM",
-      },
-      {
-        id: "msg-2",
-        role: "assistant",
-        content:
-          "You have Computer class at 2:00 PM, a pending review of project emails, and 3 unread WhatsApp messages.",
-        timestamp: "9:30 AM",
-      },
-    ],
-  },
-];
+export const INITIAL_CONVERSATIONS: SkyDiveConversation[] = [];
 
-export const CONTACTS_LIST: SkyDiveContact[] = [
-  {
-    id: "c-1",
-    name: "Ibrahim Musa",
-    phone: "+234 803 412 8890",
-    role: "Product Lead",
-    lastContacted: "Yesterday",
-  },
-  {
-    id: "c-2",
-    name: "Zainab Bello",
-    phone: "+234 809 771 2044",
-    role: "Systems Engineer",
-    lastContacted: "2 days ago",
-  },
-  {
-    id: "c-3",
-    name: "David Okafor",
-    phone: "+234 812 550 1923",
-    role: "Design Studio",
-    lastContacted: "Today, 9:10 AM",
-  },
-  {
-    id: "c-4",
-    name: "Amina Yusuf",
-    phone: "+234 805 319 4410",
-    role: "Research",
-    lastContacted: "Last week",
-  },
-];
+export const CONTACTS_LIST: SkyDiveContact[] = [];
 
-export const RECENT_MUSIC_TRACKS: MusicTrack[] = [
-  {
-    id: "m-1",
-    title: "Monochrome Drift",
-    artist: "Nils Frahm (Yesterday)",
-    duration: "4:18",
-    playedWhen: "Yesterday, 8:40 PM",
-  },
-  {
-    id: "m-2",
-    title: "Quiet Architecture",
-    artist: "Ryuichi Sakamoto",
-    duration: "3:52",
-    playedWhen: "Yesterday, 9:05 PM",
-  },
-  {
-    id: "m-3",
-    title: "Dot Matrix Echo",
-    artist: "Kiasmos",
-    duration: "5:04",
-    playedWhen: "2 days ago",
-  },
-];
+export const RECENT_MUSIC_TRACKS: MusicTrack[] = [];
 
 function createMonochromePhotoSvg(
   variant: "architecture" | "portrait" | "horizon" | "studio" | "street" | "still"
@@ -325,62 +170,7 @@ function createMonochromePhotoSvg(
   return `data:image/svg+xml;utf8,${encodeURIComponent(svgs[variant])}`;
 }
 
-export const INITIAL_GALLERY_PHOTOS: SkyDivePhoto[] = [
-  {
-    id: "img-1",
-    title: "Concrete Brutalist Facade",
-    dateLabel: "Yesterday · 4:12 PM",
-    category: "Architecture",
-    resolution: "4032 × 3024",
-    cameraMeta: "24mm · f/1.8 · ISO 100",
-    dataUrl: createMonochromePhotoSvg("architecture"),
-  },
-  {
-    id: "img-2",
-    title: "Hardware Eyes Prototype",
-    dateLabel: "Yesterday · 11:20 AM",
-    category: "Studio",
-    resolution: "4032 × 3024",
-    cameraMeta: "35mm · f/2.0 · ISO 200",
-    dataUrl: createMonochromePhotoSvg("studio"),
-  },
-  {
-    id: "img-3",
-    title: "Silhouette Study",
-    dateLabel: "Dec 14 · 6:05 PM",
-    category: "Portrait",
-    resolution: "3024 × 4032",
-    cameraMeta: "50mm · f/1.8 · ISO 160",
-    dataUrl: createMonochromePhotoSvg("portrait"),
-  },
-  {
-    id: "img-4",
-    title: "Dusk Horizon Line",
-    dateLabel: "Dec 13 · 5:48 PM",
-    category: "Landscape",
-    resolution: "4032 × 3024",
-    cameraMeta: "24mm · f/2.4 · ISO 80",
-    dataUrl: createMonochromePhotoSvg("horizon"),
-  },
-  {
-    id: "img-5",
-    title: "Crosswalk Geometry",
-    dateLabel: "Dec 12 · 1:15 PM",
-    category: "Street",
-    resolution: "4032 × 3024",
-    cameraMeta: "28mm · f/2.2 · ISO 125",
-    dataUrl: createMonochromePhotoSvg("street"),
-  },
-  {
-    id: "img-6",
-    title: "Concentric Monochrome",
-    dateLabel: "Dec 10 · 10:02 AM",
-    category: "Minimal",
-    resolution: "4032 × 3024",
-    cameraMeta: "50mm · f/2.8 · ISO 100",
-    dataUrl: createMonochromePhotoSvg("still"),
-  },
-];
+export const INITIAL_GALLERY_PHOTOS: SkyDivePhoto[] = [];
 
 export function loadFromStorage<T>(key: keyof typeof STORAGE_KEYS, fallback: T): T {
   try {
