@@ -230,6 +230,7 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
       const data = (await res.json().catch(() => ({ available: false }))) as {
         available?: boolean;
         downloadUrl?: string;
+        error?: string;
       };
       if (data.available && data.downloadUrl) {
         const a = document.createElement("a");
@@ -239,12 +240,10 @@ export const SkyDiveLandingPage: React.FC<SkyDiveLandingPageProps> = ({
         a.click();
         a.remove();
       } else {
-        setApkNotice(
-          "The latest Android package is being prepared. You can try the live preview now."
-        );
+        setApkNotice(data.error || "APK download unavailable.");
       }
     } catch {
-      setApkNotice("Unable to reach the download server right now.");
+      setApkNotice("APK download unavailable.");
     } finally {
       setApkBusy(false);
     }

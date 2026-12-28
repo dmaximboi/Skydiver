@@ -1515,8 +1515,18 @@ async function startServer() {
   app.get("/api/apk/latest", async (_req, res) => {
     try {
       const result = await fetchLatestApkAsset();
-      if (!result.configured || !result.asset) {
-        res.json({ available: false });
+      if (!result.configured) {
+        res.json({
+          available: false,
+          error: "APK release is not linked yet.",
+        });
+        return;
+      }
+      if (!result.asset) {
+        res.json({
+          available: false,
+          error: "No compiled APK release found yet.",
+        });
         return;
       }
       res.json({
@@ -1527,7 +1537,7 @@ async function startServer() {
         downloadUrl: "/api/apk/download",
       });
     } catch {
-      res.json({ available: false });
+      res.json({ available: false, error: "Unable to check APK release." });
     }
   });
 
