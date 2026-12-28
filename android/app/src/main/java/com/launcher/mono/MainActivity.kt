@@ -41,7 +41,7 @@ import kotlin.concurrent.thread
  * Lightweight, fast native Android launcher host for the monochrome AI launcher.
  * Exposes `window.NativeLauncher` so the UI launches real installed APKs, reads
  * Google apps dynamically, opens native dialer/SMS/intents, and navigates to
- * Accessibility / Notification / Default Home settings.
+ * the Default Home setting.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
@@ -296,11 +296,22 @@ class MainActivity : ComponentActivity() {
         fun aiRequest(token: String, provider: String, body: String, requestId: String) {
             if (token != bridgeToken || !requestId.matches(Regex("[A-Za-z0-9_]+"))) return
             thread {
-                val (status, response) = AIClient.post(provider, keyStore.read(provider), body)
-                val encoded = Base64.encodeToString(response.toByteArray(), Base64.NO_WRAP)
-                runOnUiThread {
-                    webView.evaluateJavascript("window.__skydiveAIResult('$requestId', $status, '$encoded')", null)
-                }
+                reply(requestId, AIClient.post(provider, keyStore.read(provider), body))
+            }
+        }
+
+        @JavascriptInterface
+        fun aiModels(token: String, provider: String, requestId: String) {
+            if (token != bridgeToken || !requestId.matches(Regex("[A-Za-z0-9_]+"))) return
+            thread {
+                reply(requestId, AIClient.models(provider, keyStore.read(provider)))
+            }
+        }
+
+        private fun reply(requestId: String, result: Pair<Int, String>) {
+            val encoded = Base64.encodeToString(result.second.toByteArray(), Base64.NO_WRAP)
+            runOnUiThread {
+                webView.evaluateJavascript("window.__skydiveAIResult('$requestId', ${result.first}, '$encoded')", null)
             }
         }
 
@@ -361,16 +372,6 @@ class MainActivity : ComponentActivity() {
                     v.vibrate(ms.coerceIn(5, 80))
                 }
             }
-        }
-
-        @JavascriptInterface
-        fun openAccessibilitySettings() {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-
-        @JavascriptInterface
-        fun openNotificationAccessSettings() {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
 
         @JavascriptInterface

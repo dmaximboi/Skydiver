@@ -128,7 +128,7 @@ export const DEFAULT_SETTINGS: SkyDiveSettings = {
   showDots: true,
   compactShortcuts: false,
   aiProvider: "gemini",
-  aiModel: "gemini-4-hydrogen",
+  aiModel: "",
   voiceEnabled: false,
   voiceName: "Default Natural",
   voiceRate: 1.0,

@@ -34,9 +34,8 @@ export function editAIKey(provider: AIProviderId): boolean {
   return true;
 }
 
-function post(provider: AIProviderId, payload: unknown): Promise<any> {
-  const native = window.NativeLauncher;
-  if (!native?.aiRequest) return Promise.reject(new Error(NEEDS_APP));
+function call(provider: AIProviderId, send: (id: string) => void): Promise<any> {
+  if (!window.NativeLauncher?.aiRequest) return Promise.reject(new Error(NEEDS_APP));
   if (!hasAIKey(provider)) {
     return Promise.reject(new Error("Add your API key in Settings > AI first."));
   }
@@ -55,19 +54,76 @@ function post(provider: AIProviderId, payload: unknown): Promise<any> {
         reject(new Error(error?.message || (status ? `Provider returned HTTP ${status}.` : "No internet connection.")));
       }
     });
-    native.aiRequest!(token, provider, JSON.stringify(payload), id);
+    send(id);
   });
+}
+
+async function post(provider: AIProviderId, payload: Record<string, unknown>): Promise<any> {
+  const send = (body: unknown) =>
+    call(provider, (id) => window.NativeLauncher!.aiRequest!(token, provider, JSON.stringify(body), id));
+  try {
+    return await send(payload);
+  } catch (err) {
+    // Some reasoning models only accept tools with reasoning switched off.
+    if (err instanceof Error && err.message.includes("reasoning_effort")) {
+      return send({ ...payload, reasoning_effort: "none" });
+    }
+    throw err;
+  }
+}
+
+// Model names are never fixed in the app: each company is asked what it offers today.
+const NOT_CHAT = /embed|tts|whisper|audio|image|dall|realtime|moderation|transcribe|video|sora|live|instruct|babbage|davinci|search|decision|omni|banana/i;
+const EVERYDAY: Record<AIProviderId, RegExp> = {
+  gemini: /^gemini.*flash(?!-lite)/,
+  openai: /^gpt.*(mini|luna)/,
+  claude: /sonnet/,
+  deepseek: /flash|chat/,
+};
+const modelCache = new Map<AIProviderId, string[]>();
+window.addEventListener("skydive-keys-changed", () => modelCache.clear());
+
+export async function listModels(provider: AIProviderId): Promise<string[]> {
+  const cached = modelCache.get(provider);
+  if (cached) return cached;
+  const data = await call(provider, (id) => window.NativeLauncher!.aiModels!(token, provider, id));
+  let ids: string[] = (data.data ?? [])
+    .map((m: { id: string }) => m.id.replace(/^models\//, ""))
+    .filter((id: string) => !NOT_CHAT.test(id));
+  if (provider === "gemini") ids = ids.filter((id) => id.startsWith("gemini"));
+  if (provider === "openai") ids = ids.filter((id) => /^(gpt|o\d)/.test(id));
+  // Anthropic already lists newest first; sort the others by version number.
+  if (provider !== "claude") ids.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  if (ids.length) modelCache.set(provider, ids);
+  return ids;
+}
+
+export function rememberModel(provider: AIProviderId, model: string): void {
+  try {
+    localStorage.setItem(`skydive_model_${provider}`, model);
+  } catch {
+    // Storage can be unavailable; the default model is used instead.
+  }
+}
+
+async function resolveModel(provider: AIProviderId, wanted?: string): Promise<string> {
+  const ids = await listModels(provider);
+  const saved = wanted || localStorage.getItem(`skydive_model_${provider}`) || "";
+  const model = ids.includes(saved) ? saved : (ids.find((id) => EVERYDAY[provider].test(id)) ?? ids[0]);
+  if (!model) throw new Error("This key has no chat models available.");
+  return model;
 }
 
 async function complete(opts: {
   provider: AIProviderId;
-  model: string;
+  model?: string;
   system: string;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
   message: string;
   withTools?: boolean;
 }): Promise<SendAIMessageResponse> {
-  const { provider, model } = opts;
+  const { provider } = opts;
+  const model = await resolveModel(provider, opts.model);
   const messages = [...(opts.history ?? []).slice(-8), { role: "user", content: opts.message }];
 
   if (provider === "claude") {
@@ -98,8 +154,6 @@ async function complete(opts: {
   const data = await post(provider, {
     model,
     messages: [{ role: "system", content: opts.system }, ...messages],
-    // GPT-6 rejects tools on this endpoint while reasoning is on.
-    ...(model.startsWith("gpt-6") && { reasoning_effort: "none" }),
     ...(opts.withTools && {
       tools: SKYDIVE_TOOLS.map((t) => ({
         type: "function",
@@ -166,13 +220,8 @@ export async function summarizeContent(params: {
   kind: "news" | "document";
   question?: string;
 }): Promise<string> {
-  const models: Array<[AIProviderId, string]> = [
-    ["gemini", "gemini-4-hydrogen"],
-    ["openai", "gpt-6-luna"],
-    ["claude", "claude-sonnet-5-6"],
-    ["deepseek", "deepseek-flash"],
-  ];
-  const [provider, model] = models.find(([p]) => hasAIKey(p)) ?? models[0];
+  const providers: AIProviderId[] = ["gemini", "openai", "claude", "deepseek"];
+  const provider = providers.find(hasAIKey) ?? providers[0];
   const content = params.chunks.slice(0, 5).join("\n\n---\n\n").slice(0, 32000);
   const task = params.question
     ? `Answer this question from the text: ${params.question}`
@@ -181,7 +230,6 @@ export async function summarizeContent(params: {
       : "Summarize: 1) Core purpose, 2) Key facts and decisions, 3) Action items if any.";
   const out = await complete({
     provider,
-    model,
     system: "Be accurate and concise, grounded only in the provided text.",
     message: `Title: ${params.title}\n\n${content}\n\n${task}`,
   });

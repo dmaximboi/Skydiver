@@ -2,9 +2,8 @@
 
 This `/android` module wraps **SkyDive** into a fast, hardware-accelerated Android launcher APK with:
 - `HOME` launcher intent filter (set SkyDive as your default Android launcher)
-- `QUERY_ALL_PACKAGES` for real installed app and Google app discovery
+- Launcher-only package visibility for real installed app discovery
 - `NativeLauncher` Kotlin bridge (`launchPackage`, `listInstalledApps`, `listGoogleApps`, `dial`, `composeSms`, `vibrate`, system settings links)
-- Minimal `AccessibilityService` and `NotificationListenerService` declarations
 - `WebViewAssetLoader` serving local `assets/www/` cleanly at `https://appassets.androidplatform.net/`
 - R8 minification and resource shrinking for fast cold start and compact APK size
 

@@ -22,10 +22,9 @@ export interface NativeLauncherBridge {
   claimToken?: () => string;
   hasAIKey?: (provider: string) => boolean;
   editAIKey?: (token: string, provider: string) => void;
+  aiModels?: (token: string, provider: string, requestId: string) => void;
   aiRequest?: (token: string, provider: string, body: string, requestId: string) => void;
   saveFile?: (base64: string, fileName: string, mimeType: string) => boolean;
-  openAccessibilitySettings?: () => void;
-  openNotificationAccessSettings?: () => void;
   openDefaultLauncherSettings?: () => void;
 }
 
