@@ -50,6 +50,7 @@ import { sendSkyDivePrompt } from "./services/aiService";
 import {
   speakSkyDiveResponse,
   startSpeechCapture,
+  stopSpeaking,
   type SpeechRecognitionHandle,
 } from "./services/speechManager";
 import {
@@ -281,6 +282,8 @@ export default function App() {
   const aiMicRef = useRef<SpeechRecognitionHandle | null>(null);
   const voiceTranscriptRef = useRef("");
   const autoVoiceResponseRef = useRef(false);
+  const liveVoiceActiveRef = useRef(false);
+  const startLiveVoiceRef = useRef<() => void>(() => undefined);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearchListening, setIsSearchListening] = useState(false);
@@ -1327,6 +1330,10 @@ export default function App() {
           enabled: settings.voiceEnabled || voiceResponse,
           rate: settings.voiceRate,
           volume: settings.voiceVolume,
+        }, () => {
+          if (voiceResponse && liveVoiceActiveRef.current) {
+            startLiveVoiceRef.current();
+          }
         });
       } catch (err) {
         const errorMsg =
@@ -1568,30 +1575,11 @@ export default function App() {
     handleRunPrompt(prompt);
   };
 
-  const toggleAiMic = () => {
-    if (isAiListening) {
-      aiMicRef.current?.stop();
-      setIsAiListening(false);
-      setEyeState("idle");
-      return;
-    }
-    if (!settings.permissions.microphone) {
-      setLiveTask({
-        id: `perm-${Date.now()}`,
-        title: "Microphone Permission",
-        description: "Microphone access is currently disabled.",
-        status: "Waiting for permission",
-        error: "Enable Microphone in Settings > Permissions.",
-        progress: 40,
-        startTime: formatShortTime(),
-        steps: [],
-      });
-      return;
-    }
-    setIsAiListening(true);
-    setEyeState("listening");
+  const beginLiveVoiceTurn = useCallback(() => {
     voiceTranscriptRef.current = "";
     autoVoiceResponseRef.current = true;
+    setIsAiListening(true);
+    setEyeState("listening");
     aiMicRef.current = startSpeechCapture({
       onTranscript: (text) => {
         voiceTranscriptRef.current = text;
@@ -1599,8 +1587,9 @@ export default function App() {
       },
       onError: (msg) => {
         autoVoiceResponseRef.current = false;
+        liveVoiceActiveRef.current = false;
         setLiveTask({
-          id: `mic-${Date.now()}`,
+          id: \`mic-\${Date.now()}\`,
           title: "Voice Input",
           description: msg,
           status: "Failed",
@@ -1619,9 +1608,40 @@ export default function App() {
         if (shouldSend && transcript) {
           setAiInput("");
           handleRunPrompt(transcript, undefined, true);
+        } else {
+          liveVoiceActiveRef.current = false;
         }
       },
-    });;
+    });
+  }, [handleRunPrompt]);
+
+  startLiveVoiceRef.current = beginLiveVoiceTurn;
+
+  const toggleAiMic = () => {
+    if (liveVoiceActiveRef.current) {
+      liveVoiceActiveRef.current = false;
+      autoVoiceResponseRef.current = false;
+      aiMicRef.current?.stop();
+      stopSpeaking();
+      setIsAiListening(false);
+      setEyeState("idle");
+      return;
+    }
+    if (!settings.permissions.microphone) {
+      setLiveTask({
+        id: \`perm-\${Date.now()}\`,
+        title: "Microphone Permission",
+        description: "Microphone access is currently disabled.",
+        status: "Waiting for permission",
+        error: "Enable Microphone in Settings > Privacy, then start voice again.",
+        progress: 40,
+        startTime: formatShortTime(),
+        steps: [],
+      });
+      return;
+    }
+    liveVoiceActiveRef.current = true;
+    beginLiveVoiceTurn();
   };
 
   const toggleSearchMic = () => {
