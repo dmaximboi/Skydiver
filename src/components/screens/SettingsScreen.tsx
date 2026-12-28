@@ -11,6 +11,7 @@ import {
 } from "../../services/aiService";
 import { MonoSwitch } from "../ui/MonoSwitch";
 import { BuiltInKeypad } from "../home/BuiltInKeypad";
+import { hasNativeNotificationAccess, openNativeNotificationAccessSettings } from "../../services/nativeBridge";
 
 interface SettingsScreenProps {
   settings: SkyDiveSettings;
@@ -146,8 +147,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [models, setModels] = useState<string[]>([]);
   const [modelStatus, setModelStatus] = useState("");
   const [testStatus, setTestStatus] = useState("");
+  const [notificationAccess, setNotificationAccess] = useState(() => hasNativeNotificationAccess());
 
   useEffect(() => setPage(startPage), [startPage]);
+
+  useEffect(() => {
+    if (page !== "permissions") return;
+    const refresh = () => setNotificationAccess(hasNativeNotificationAccess());
+    refresh();
+    const interval = window.setInterval(refresh, 1000);
+    return () => window.clearInterval(interval);
+  }, [page]);
 
   useEffect(() => {
     const refresh = () => setKeyVersion((v) => v + 1);
@@ -374,10 +384,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 These switches record which features you want to use. They do not grant Android permissions by themselves. Android will show its own system permission prompt when a supported feature first needs access. You can deny access at any time.
               </p>
             </div>
+            <div className="mx-4 my-3 rounded-xl border border-[#E5E5E5] p-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[12px] font-semibold">Notification access</p>
+                  <p className="text-[11px] text-[#737373] mt-1">{notificationAccess ? "Enabled. Recent notification content is stored locally on this device." : "Off. Enable only if you want SkyDive to show notifications from other apps."}</p>
+                </div>
+                <button type="button" onClick={openNativeNotificationAccessSettings} className="shrink-0 px-3 py-2 rounded-full bg-[#171717] text-white text-[11px] font-semibold">Open Android settings</button>
+              </div>
+            </div>
             {([
               ["camera", "Camera", "Used only when you open Camera and start a preview."],
               ["microphone", "Microphone", "Used for voice capture after you start a voice feature."],
-              ["contacts", "Contacts", "Contact access is not yet connected to the native contact provider."],
+              ["contacts", "Contacts", "Used by Call and Message after you approve Android contact access."],
               ["location", "Location", "Used only by supported location-aware features after system approval."],
             ] as const).map(([key, label, summary]) => (
               <Toggle
