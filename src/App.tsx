@@ -115,6 +115,7 @@ import { apiUrl } from "./services/apiUrl";
 import {
   clearNativeNotifications,
   composeNativeSms,
+  dismissNativeNotification,
   dialNativeNumber,
   getInstalledDeviceApps,
   getNativeBatteryLevel,
@@ -1850,10 +1851,14 @@ export default function App() {
               weather={weather}
               onOpenWeatherModal={() => setWeatherModalOpen(true)}
               notifications={notifications}
-              onDismissNotification={(id) =>
-                setNotifications((prev) => prev.filter((n) => n.id !== id))
-              }
-              onClearNotifications={() => setNotifications([])}
+              onDismissNotification={(id) => {
+                dismissNativeNotification(id);
+                setNotifications((prev) => prev.filter((n) => n.id !== id));
+              }}
+              onClearNotifications={() => {
+                clearNativeNotifications();
+                setNotifications([]);
+              }}
               onSelectNotification={(item) => {
                 if (item.actionType === "new-file") {
                   setPhoneIntelTab("awareness");
