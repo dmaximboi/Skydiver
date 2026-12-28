@@ -7,6 +7,7 @@ interface MessageScreenProps {
   initialRecipient?: string;
   initialBody?: string;
   onDispatch: (channel: "sms" | "whatsapp" | "email", recipient: string, body: string) => boolean;
+  onRequestContacts: () => void;
   onBack: () => void;
 }
 
@@ -15,6 +16,7 @@ export const MessageScreen: React.FC<MessageScreenProps> = ({
   initialRecipient = "",
   initialBody = "",
   onDispatch,
+  onRequestContacts,
   onBack,
 }) => {
   const [selectedContact, setSelectedContact] = useState(
@@ -86,6 +88,11 @@ export const MessageScreen: React.FC<MessageScreenProps> = ({
           <label className="block text-[11px] font-semibold text-[#A3A3A3] mb-1.5">
             Select Contact
           </label>
+          {contacts.length === 0 ? (
+            <button type="button" onClick={onRequestContacts} className="px-3 py-2 rounded-xl bg-[#262626] border border-[#404040] text-[11px] text-white">
+              Allow access to device contacts
+            </button>
+          ) : (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             {contacts.map((c) => (
               <button
@@ -103,6 +110,7 @@ export const MessageScreen: React.FC<MessageScreenProps> = ({
               </button>
             ))}
           </div>
+          )}
         </div>
 
         <div>
