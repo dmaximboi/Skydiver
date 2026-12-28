@@ -35,7 +35,7 @@ export const GoogleSearchBar: React.FC<GoogleSearchBarProps> = ({
         aria-label="Search Google"
         className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#FFFFFF] flex items-center justify-center font-extrabold text-[20px] shrink-0"
       >
-        G
+        <span className="bg-clip-text text-transparent" style={{ backgroundImage: "conic-gradient(from -45deg, #4285F4, #34A853, #FBBC05, #EA4335, #4285F4)" }}>G</span>
       </button>
 
       <input
