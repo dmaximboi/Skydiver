@@ -31,6 +31,7 @@ export interface NativeLauncherBridge {
   openNotificationAccessSettings?: () => void;
   hasNotificationAccess?: () => boolean;
   listNotifications?: () => string;
+  clearNotifications?: () => boolean;
   batteryLevel?: () => number;
   openDefaultLauncherSettings?: () => void;
 }
@@ -217,4 +218,8 @@ export function launchInstalledApp(packageName: string): boolean {
     if (!packageName.trim()) return false;
     return window.NativeLauncher?.launchPackage?.(packageName) ?? false;
   } catch { return false; }
+}
+
+export function clearNativeNotifications(): boolean {
+  try { return window.NativeLauncher?.clearNotifications?.() ?? false; } catch { return false; }
 }
