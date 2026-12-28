@@ -113,7 +113,7 @@ export const SKYDIVE_TOOLS = [
   {
     type: "function" as const,
     name: "search_gallery",
-    description: "Open SkyDive Gallery filtered by a keyword or date query (e.g. yesterday, architecture, portrait).",
+    description: "Filter Gallery by filenames and metadata for images the user selected from Android. Does not scan all device photos.",
     parameters: {
       type: "object",
       properties: {
@@ -147,7 +147,7 @@ export const SKYDIVE_TOOLS = [
   {
     type: "function" as const,
     name: "call_contact",
-    description: "Open SkyDive Call screen or initiate a call prompt for a contact.",
+    description: "Find a contact locally after Android contact permission is granted, then open the Call screen. The user reviews the number and confirms before dialling.",
     parameters: {
       type: "object",
       properties: {
