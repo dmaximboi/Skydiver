@@ -187,3 +187,9 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Smooth, light scrolling. Live blur is very slow in Android WebView. */
+*, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+* { overscroll-behavior: contain; -webkit-tap-highlight-color: transparent; }
+.skydive-scroll, .overflow-y-auto { scroll-behavior: smooth; -webkit-overflow-scrolling: touch; }
+@media (prefers-reduced-motion: reduce) { .skydive-scroll, .overflow-y-auto { scroll-behavior: auto; } }

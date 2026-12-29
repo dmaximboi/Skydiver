@@ -163,6 +163,8 @@ export interface WallpaperFramingSettings {
 
 export interface SkyDiveSettings {
   userName: string;
+  /** The user's own standing instructions for the assistant. */
+  customInstructions?: string;
   timeFormat: "12h" | "24h";
   tempUnit: "C" | "F";
   weatherCity: string;

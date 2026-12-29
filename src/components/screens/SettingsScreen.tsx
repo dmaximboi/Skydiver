@@ -328,6 +328,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         {page === "ai" && (
           <>
+            <Header>Your instructions</Header>
+            <div className="px-5 py-2">
+              <textarea
+                aria-label="Custom instructions for the assistant"
+                value={settings.customInstructions || ""}
+                onChange={(e) => onUpdate({ ...settings, customInstructions: e.target.value })}
+                maxLength={2000}
+                rows={4}
+                placeholder="Example: Answer in French. Keep replies short. I teach chemistry."
+                className="w-full rounded-lg border border-[#D4D4D4] p-3 text-[14px] text-[#171717]"
+              />
+              <p className="text-[12px] text-[#737373]">Sent to your AI provider with every message.</p>
+            </div>
             <Header>Provider</Header>
             {PROVIDERS.map((p) => (
               <Row

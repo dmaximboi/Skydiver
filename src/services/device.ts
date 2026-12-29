@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import type { IndexedFileMetadata, SkyDivePhoto } from "../types/skydive";
 import { bridgeToken } from "./bridgeToken";
 
-export type PermissionName = "media" | "contacts" | "microphone" | "camera" | "location";
-export type PermissionStatus = Record<PermissionName, boolean>;
+export type PermissionName = "photos" | "music" | "messages" | "calls" | "contacts" | "microphone" | "camera" | "location";
+export type PermissionStatus = Record<PermissionName | "media", boolean>;
 
 interface NativeDevice {
   status: () => string;
@@ -11,6 +11,8 @@ interface NativeDevice {
   appSettings: (token: string) => void;
   listMedia: (token: string) => string;
   openMedia: (token: string, kind: string, id: string, mime: string) => void;
+  searchRecords: (token: string, kind: string, query: string, limit: number) => string;
+  openCamera: (token: string) => void;
 }
 
 declare global {
@@ -46,6 +48,26 @@ function readMedia(): DeviceMedia[] {
   }
 }
 
+let cache: { at: number; media: DeviceMedia[] } | null = null;
+/** Media list reused for a few seconds so typing in search stays fast. */
+export function readMediaCached(): DeviceMedia[] {
+  if (!cache || Date.now() - cache.at > 15000) cache = { at: Date.now(), media: readMedia() };
+  return cache.media;
+}
+
+export function searchRecords(kind: "messages" | "calls", query: string, limit: number) {
+  try {
+    return JSON.parse(window.NativeDevice?.searchRecords?.(bridgeToken, kind, query, limit) || "[]") as Array<{
+      phone: string;
+      name?: string;
+      body?: string;
+      date: number;
+    }>;
+  } catch {
+    return [];
+  }
+}
+
 export const requestPermission = (name: PermissionName) => window.NativeDevice?.request(bridgeToken, name);
 export const openAppSettings = () => window.NativeDevice?.appSettings(bridgeToken);
 
@@ -55,6 +77,7 @@ export function useDevice() {
   const [media, setMedia] = useState<DeviceMedia[]>([]);
   useEffect(() => {
     const refresh = () => {
+      cache = null;
       const next = readStatus();
       setStatus((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
       const files = next?.media ? readMedia() : [];

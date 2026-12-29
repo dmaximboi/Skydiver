@@ -43,6 +43,7 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
   const glideStartX = useRef<number | null>(null);
   const glideLastStepX = useRef<number | null>(null);
   const glideMovedRef = useRef(false);
+  const holdTimer = useRef(0);
 
   const cfg: KeypadLayoutSettings = {
     keyHeightPx: layout?.keyHeightPx ?? DEFAULT_KEYPAD_LAYOUT.keyHeightPx,
@@ -81,6 +82,14 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
     glideStartX.current = e.clientX;
     glideLastStepX.current = e.clientX;
     glideMovedRef.current = false;
+    if (!previewMode) {
+      // Holding still on space opens the full trackpad.
+      holdTimer.current = window.setTimeout(() => {
+        glideStartX.current = null;
+        glideLastStepX.current = null;
+        window.dispatchEvent(new Event("skydive-trackpad"));
+      }, 450);
+    }
   };
 
   const handleSpacePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -88,6 +97,7 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
     const totalDx = e.clientX - glideStartX.current;
     if (!glideMovedRef.current && Math.abs(totalDx) >= 10) {
       glideMovedRef.current = true;
+      window.clearTimeout(holdTimer.current);
       setCursorGlideActive("idle");
     }
     if (!glideMovedRef.current) return;
@@ -103,6 +113,7 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
   };
 
   const handleSpacePointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    window.clearTimeout(holdTimer.current);
     if (glideStartX.current === null) return;
     const moved = glideMovedRef.current;
     glideStartX.current = null;
@@ -290,7 +301,7 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
           onPointerUp={handleSpacePointerEnd}
           onPointerCancel={handleSpacePointerEnd}
           aria-label="Space bar and cursor glide trackpad"
-          title="Tap for space · Glide left/right to move cursor"
+          title="Tap for space · Glide to move cursor · Hold for trackpad"
           className={`flex-1 rounded-lg flex items-center justify-center text-[12.5px] font-light tracking-wide transition-colors ${
             cursorGlideActive
               ? "bg-[#FFFFFF]/18 text-[#FFFFFF]"
@@ -303,7 +314,7 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
             ? "cursor ›"
             : cursorGlideActive === "idle"
             ? "‹ cursor ›"
-            : "‹ space ›"}
+            : "space · hold for trackpad"}
         </button>
 
         <button
@@ -316,11 +327,6 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
         >
           <CornerDownLeft className="w-[18px] h-[18px]" />
         </button>
-      </div>
-
-      {/* Subtle bottom Android gesture handle */}
-      <div className="flex justify-center pt-2 pb-0.5">
-        <div className="w-28 h-[3px] rounded-full bg-[#FFFFFF]/42" />
       </div>
     </div>
   );

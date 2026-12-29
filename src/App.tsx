@@ -100,20 +100,18 @@ import { SettingsScreen } from "./components/screens/SettingsScreen";
 import { ThemeScreen } from "./components/screens/ThemeScreen";
 import {
   AppDrawerScreen,
-  CameraScreen,
   GoogleShortcutSheet,
 } from "./components/screens/UtilityScreens";
-import { ArtifactStudioScreen } from "./components/studio/ArtifactStudioScreen";
-import {
-  PhoneIntelligenceScreen,
-  type PhoneIntelTab,
-} from "./components/intelligence/PhoneIntelligenceScreen";
+import type { PhoneIntelTab } from "./components/intelligence/PhoneIntelligenceScreen";
 import { SensorToolsDrawer } from "./components/DesktopCompanionPanel";
 import { UpdateButton } from "./components/UpdateButton";
 import { Onboarding } from "./components/Onboarding";
 import { hasDevice, requestPermission, toIndexedFiles, toPhotos, useDevice } from "./services/device";
-import { SkyDiveLandingPage } from "./components/landing/SkyDiveLandingPage";
 import { apiUrl } from "./services/apiUrl";
+import { CameraScreen } from "./components/screens/CameraScreen";
+import { Trackpad } from "./components/Trackpad";
+import { SearchResults } from "./components/SearchResults";
+import { searchPhone } from "./services/search";
 import {
   clearNativeNotifications,
   composeNativeSms,
@@ -137,6 +135,11 @@ function formatShortTime(d = new Date()): string {
 function clamp(v: number, min = -1, max = 1): number {
   return Math.max(min, Math.min(max, v));
 }
+
+// Heavy screens load only when first opened, so the launcher starts quickly.
+const ArtifactStudioScreen = React.lazy(() => import("./components/studio/ArtifactStudioScreen").then((m) => ({ default: m.ArtifactStudioScreen })));
+const PhoneIntelligenceScreen = React.lazy(() => import("./components/intelligence/PhoneIntelligenceScreen").then((m) => ({ default: m.PhoneIntelligenceScreen })));
+const SkyDiveLandingPage = React.lazy(() => import("./components/landing/SkyDiveLandingPage").then((m) => ({ default: m.SkyDiveLandingPage })));
 
 export default function App() {
   const [now, setNow] = useState<Date>(() => new Date());
@@ -318,6 +321,15 @@ export default function App() {
     loadArtifactFolders()
   );
   const [artifacts, setArtifacts] = useState<SkyDiveArtifact[]>(() => loadArtifacts());
+  const searchSources = React.useMemo(
+    () => ({
+      notes,
+      tasks,
+      files: artifacts.map((a) => ({ id: a.id, title: a.name.replace(/\.[^.]+$/, ""), extension: a.extension })),
+      navigate: (target: LauncherScreen) => setScreen(target),
+    }),
+    [notes, tasks, artifacts]
+  );
   const [activeArtifactId, setActiveArtifactId] = useState<string>(
     () => artifacts[0]?.id || ""
   );
@@ -473,18 +485,6 @@ export default function App() {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Real mobile orientation sensor: tilting device feeds deviceTilt directly
-  useEffect(() => {
-    const handleOrientation = (event: DeviceOrientationEvent) => {
-      if (event.gamma === null || event.beta === null) return;
-      const tiltX = clamp(event.gamma / 30);
-      const tiltY = clamp((event.beta - 35) / 30);
-      setDeviceTilt({ x: tiltX, y: tiltY });
-    };
-    window.addEventListener("deviceorientation", handleOrientation);
-    return () => window.removeEventListener("deviceorientation", handleOrientation);
-  }, []);
-
   const triggerShake = useCallback(() => {
     setEyeState("shake");
     setTimeout(() => {
@@ -630,6 +630,18 @@ export default function App() {
             appendLog("open_camera", "CAMERA", true, "Opened SkyDive camera screen; Android may still request runtime permission");
             executed.push({ name: call.name, summary: "Opened Camera. The device permission prompt and live preview determine whether capture is available." });
           }
+        } else if (call.name === "search_phone") {
+          const q = String(args.query || "").trim();
+          const found = searchPhone(q, searchSources, 20);
+          setAiSearch(q);
+          const counts = found.reduce<Record<string, number>>((all, r) => ({ ...all, [r.type]: (all[r.type] || 0) + 1 }), {});
+          // Only counts go back into the chat, so private matches are never sent to the AI provider.
+          executed.push({
+            name: call.name,
+            summary: found.length
+              ? `Found ${Object.entries(counts).map(([type, n]) => `${n} ${type.toLowerCase()}`).join(", ")} for "${q}". They are listed on your screen.`
+              : `Nothing on this phone matched "${q}" in the places SkyDive is allowed to search.`,
+          });
         } else if (call.name === "search_gallery") {
           const q = String(args.query || "");
           setGalleryQuery(q);
@@ -1319,6 +1331,7 @@ export default function App() {
           history,
           context: {
             userName: settings.userName,
+            customInstructions: settings.customInstructions,
             pendingTasksCount: tasks.filter((t) => !t.completed).length,
             notesCount: notes.length,
             notificationsSummary: notifSummary,
@@ -1594,7 +1607,7 @@ export default function App() {
   const handleGrantFolderAccess = async () => {
     // Android WebView has no folder picker; ask for media access instead.
     if (hasDevice()) {
-      requestPermission("media");
+      requestPermission("photos");
       return;
     }
     try {
@@ -1728,6 +1741,17 @@ export default function App() {
     setActiveConvId(id);
   };
 
+  const [trackpadOn, setTrackpadOn] = useState(false);
+  const [aiSearch, setAiSearch] = useState("");
+  useEffect(() => {
+    const open = () => {
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      setTrackpadOn(true);
+    };
+    window.addEventListener("skydive-trackpad", open);
+    return () => window.removeEventListener("skydive-trackpad", open);
+  }, []);
+
   const handleNavigate = (target: LauncherScreen) => {
     if (target === "gallery") setGalleryQuery("");
     if (target === "call") setCallQuery("");
@@ -1768,6 +1792,7 @@ export default function App() {
 
   if (showLanding) {
     return (
+      <React.Suspense fallback={null}>
       <SkyDiveLandingPage
         onLaunchPreview={() => {
           setShowLanding(false);
@@ -1775,6 +1800,7 @@ export default function App() {
           setHomePage("home");
         }}
       />
+      </React.Suspense>
     );
   }
 
@@ -1827,12 +1853,7 @@ export default function App() {
 
       {/* Active Launcher Screen Viewport */}
       <div
-        style={{
-          transform: `perspective(1400px) rotateY(${deviceTilt.x * 4}deg) rotateX(${
-            -deviceTilt.y * 3
-          }deg)`,
-        }}
-        className="relative flex-1 min-h-0 overflow-hidden transition-transform duration-300 ease-out"
+        className="relative flex-1 min-h-0 overflow-hidden"
       >
         {screen === "home" && launcherLayout === "minimal" && (
           homePage === "discovery" ? (
@@ -1878,6 +1899,7 @@ export default function App() {
             />
           ) : (
             <MinimalFocusLauncher
+              searchSources={searchSources}
               now={now}
               settings={settings}
               weather={weather}
@@ -2263,6 +2285,7 @@ export default function App() {
         )}
 
         {screen === "artifactStudio" && (
+          <React.Suspense fallback={<p className="p-6 text-center text-sm">Loading…</p>}>
           <ArtifactStudioScreen
             artifacts={artifacts}
             folders={artifactFolders}
@@ -2281,9 +2304,11 @@ export default function App() {
             isAiBusy={isAiBusy}
             onBack={() => setScreen("home")}
           />
+          </React.Suspense>
         )}
 
         {screen === "phoneIntelligence" && (
+          <React.Suspense fallback={<p className="p-6 text-center text-sm">Loading…</p>}>
           <PhoneIntelligenceScreen
             initialTab={phoneIntelTab}
             initialQuery={phoneIntelQuery}
@@ -2377,6 +2402,7 @@ export default function App() {
             }}
             onBack={() => setScreen("home")}
           />
+          </React.Suspense>
         )}
 
         {/* Overlays */}
@@ -2566,6 +2592,18 @@ export default function App() {
           <p className="mt-3 text-[10px] text-white/40">Preparing your launcher…</p>
         </div>
       )}
+      {aiSearch && (
+        <div className="fixed inset-0 z-[90] bg-[#0A0A0A] text-white flex flex-col p-3">
+          <div className="flex items-center justify-between pb-2">
+            <p className="text-[14px] font-semibold truncate">Results for “{aiSearch}”</p>
+            <button type="button" onClick={() => setAiSearch("")} className="px-3 py-1.5 rounded-full bg-white/10 text-[12px]">Close</button>
+          </div>
+          <div className="flex-1 overflow-y-auto skydive-scroll">
+            <SearchResults results={searchPhone(aiSearch, searchSources, 20)} onPick={() => setAiSearch("")} />
+          </div>
+        </div>
+      )}
+      {trackpadOn && <Trackpad onClose={() => setTrackpadOn(false)} />}
     </div>
   );
 }

@@ -40,6 +40,9 @@ import {
   type TipTapQuickNoteHandle,
 } from "./TipTapQuickNote";
 import { BrandLogo } from "../common/BrandLogo";
+import { searchPhone, type SearchSources } from "../../services/search";
+import { SearchResults } from "../SearchResults";
+import { NotificationNotice } from "../NotificationNotice";
 
 export type MinimalPanelId = "ai" | "home" | "notes";
 
@@ -72,6 +75,7 @@ interface MinimalFocusLauncherProps {
   onOpenAllApps: () => void;
   onOpenDiscovery: () => void;
   onToggleClockFormat: () => void;
+  searchSources: SearchSources;
   counts: {
     notes: number;
     tasksPending: number;
@@ -111,6 +115,7 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
   onOpenDiscovery,
   onToggleClockFormat,
   counts,
+  searchSources,
 }) => {
   const [activePanel, setActivePanel] = useState<MinimalPanelId>("home");
   const [notifOpen, setNotifOpen] = useState(false);
@@ -185,11 +190,14 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
         n.app.toLowerCase().includes("gmail"))
   );
 
+  const swallowClick = useRef(false);
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    swallowClick.current = false;
     const target = e.target as HTMLElement;
     if (
       target.closest(
-        "input, textarea, select, button, [data-no-swipe='true']"
+        "input, textarea, select, [contenteditable='true'], [data-no-swipe='true']"
       )
     ) {
       return;
@@ -207,6 +215,8 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
     if (!isHorizontalDrag.current) {
       if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.3) {
         isHorizontalDrag.current = true;
+        swallowClick.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
       } else if (Math.abs(dy) > 14) {
         dragStartX.current = null;
         dragStartY.current = null;
@@ -295,7 +305,9 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
     {
       id: "chrome",
       label: "Chrome",
-      action: () => onOpenGoogleShortcut("gmail"),
+      action: () => {
+        if (!window.NativeLauncher?.launchPackage?.("com.android.chrome")) window.open("https://www.google.com", "_blank");
+      },
     },
     { id: "camera", label: "Camera", action: () => onNavigate("camera") },
     {
@@ -306,11 +318,13 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
     },
   ];
 
-  const filteredApps = quickSearch.trim()
-    ? coreApps.filter((a) =>
-        a.label.toLowerCase().includes(quickSearch.trim().toLowerCase())
-      )
-    : coreApps;
+  const searching = Boolean(quickSearch.trim());
+  const results = useMemo(() => searchPhone(quickSearch, searchSources), [quickSearch, searchSources]);
+  const askAi = () => {
+    onAiInputChange(quickSearch.trim());
+    setQuickSearch("");
+    setActivePanel("ai");
+  };
 
   const handleKeypadChar = (ch: string) => {
     if (activePanel === "ai") {
@@ -384,14 +398,11 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
     } else if (activePanel === "notes") {
       quickNoteRef.current?.insertNewline();
     } else if (quickSearch.trim()) {
-      if (filteredApps.length > 0) {
-        const target = filteredApps[0];
+      if (results.length > 0) {
         setQuickSearch("");
-        target.action();
+        results[0].open();
       } else {
-        onAiInputChange(quickSearch.trim());
-        setQuickSearch("");
-        setActivePanel("ai");
+        askAi();
       }
     }
   };
@@ -404,6 +415,12 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
     <div
       className="relative w-full h-full overflow-hidden bg-[#0A0A0A] text-[#FFFFFF] select-none flex flex-col"
       onPointerDown={handlePointerDown}
+      onClickCapture={(e) => {
+        if (!swallowClick.current) return;
+        swallowClick.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
@@ -457,7 +474,6 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
             <div className="w-full max-w-xl mx-auto flex flex-col gap-3">
               {/* Floating dark translucent AI card */}
               <div
-                data-no-swipe="true"
                 className="rounded-[26px] bg-[#171717]/90 backdrop-blur-2xl border border-[#FFFFFF]/10 p-3.5 sm:p-4 shadow-2xl space-y-3"
               >
                 <form
@@ -685,9 +701,10 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
             </header>
 
             {/* Middle-Left Vertical Minimal App List */}
-            <div className="w-full max-w-3xl mx-auto flex-1 flex flex-col justify-center py-2 min-h-0">
+            <div className={`w-full max-w-3xl mx-auto flex-1 flex flex-col py-2 min-h-0 ${searching ? "overflow-y-auto skydive-scroll" : "justify-center"}`}>
               <div className="w-full max-w-xs sm:max-w-sm space-y-0.5">
-                {filteredApps.map((app) => (
+                {searching && <SearchResults results={results} onPick={() => setQuickSearch("")} />}
+                {!searching && coreApps.map((app) => (
                   <button
                     key={app.id}
                     type="button"
@@ -718,11 +735,11 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
                   </button>
                 ))}
 
-                {filteredApps.length === 0 && quickSearch.trim() && (
+                {searching && (
                   <button
                     type="button"
-                    onClick={handleKeypadEnter}
-                    className="w-full min-h-[46px] px-3 rounded-2xl bg-[#171717]/75 border border-[#FFFFFF]/12 flex items-center gap-2.5 text-[13.5px] text-[#F5F5F5] hover:bg-[#262626]/80 transition-colors"
+                    onClick={askAi}
+                    className="w-full min-h-[46px] px-3 rounded-2xl bg-[#171717]/85 border border-[#FFFFFF]/12 flex items-center gap-2.5 text-[13.5px] text-[#F5F5F5]"
                   >
                     <BrandLogo size="xs" surface="dark" alt="AI" />
                     <span className="truncate">
@@ -751,8 +768,8 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
                     onKeyDown={(e) => {
                       if (e.key === "Enter") handleKeypadEnter();
                     }}
-                    placeholder="Type on keypad..."
-                    aria-label="Filter home apps"
+                    placeholder="Search apps, people, files..."
+                    aria-label="Search phone"
                     className="flex-1 bg-transparent text-[12.5px] text-[#FFFFFF] placeholder:text-[#A3A3A3] focus:outline-none min-w-0"
                   />
                   {quickSearch && (
@@ -768,7 +785,7 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
                 </div>
               ) : (
                 <span className="text-[11px] text-[#A3A3A3]/70 tracking-wide">
-                  Start typing below...
+                  Type to search your phone
                 </span>
               )}
 
@@ -975,6 +992,7 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-2 skydive-scroll min-h-0">
+              <NotificationNotice />
               {notifications.length === 0 ? (
                 <div className="py-8 text-center text-[13px] text-[#A3A3A3]">
                   You&apos;re all caught up.

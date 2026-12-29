@@ -34,17 +34,21 @@ class DeviceBridge(
     )
 
     private fun permissions(name: String): List<String> = when (name) {
-        "media" -> when {
+        "photos" -> when {
             Build.VERSION.SDK_INT >= 34 -> listOf(
                 Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
             )
             Build.VERSION.SDK_INT >= 33 -> listOf(
-                Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.READ_MEDIA_AUDIO
+                Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO
             )
             else -> listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
+        "music" ->
+            if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.READ_MEDIA_AUDIO)
+            else listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        "messages" -> listOf(Manifest.permission.READ_SMS)
+        "calls" -> listOf(Manifest.permission.READ_CALL_LOG)
         "contacts" -> listOf(Manifest.permission.READ_CONTACTS)
         "microphone" -> listOf(Manifest.permission.RECORD_AUDIO)
         "camera" -> listOf(Manifest.permission.CAMERA)
@@ -55,11 +59,12 @@ class DeviceBridge(
     @JavascriptInterface
     fun status(): String {
         val out = JSONObject()
-        for (name in listOf("media", "contacts", "microphone", "camera", "location")) {
+        for (name in listOf("photos", "music", "messages", "calls", "contacts", "microphone", "camera", "location")) {
             out.put(name, permissions(name).any {
                 ContextCompat.checkSelfPermission(activity, it) == PackageManager.PERMISSION_GRANTED
             })
         }
+        out.put("media", out.getBoolean("photos") || out.getBoolean("music"))
         return out.toString()
     }
 
@@ -77,6 +82,45 @@ class DeviceBridge(
         activity.runOnUiThread {
             activity.startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}"))
+            )
+        }
+    }
+
+    /** Text messages or call history matching the query. Empty unless the full app has permission. */
+    @JavascriptInterface
+    fun searchRecords(token: String, kind: String, query: String, limit: Int): String {
+        val out = JSONArray()
+        val needed = permissions(kind).firstOrNull()
+        if (!validToken(token) || (kind != "messages" && kind != "calls") || needed == null ||
+            ContextCompat.checkSelfPermission(activity, needed) != PackageManager.PERMISSION_GRANTED
+        ) return out.toString()
+        val sms = kind == "messages"
+        val uri = if (sms) Uri.parse("content://sms") else android.provider.CallLog.Calls.CONTENT_URI
+        val columns = if (sms) arrayOf("address", "body", "date")
+        else arrayOf(android.provider.CallLog.Calls.NUMBER, android.provider.CallLog.Calls.CACHED_NAME, "date")
+        val where = if (sms) "body LIKE ? OR address LIKE ?" else "name LIKE ? OR number LIKE ?"
+        val like = "%$query%"
+        runCatching {
+            activity.contentResolver.query(uri, columns, where, arrayOf(like, like), "date DESC")?.use { cursor ->
+                var count = 0
+                while (cursor.moveToNext() && count++ < limit.coerceIn(1, 20)) {
+                    val row = JSONObject().put("phone", cursor.getString(0) ?: "").put("date", cursor.getLong(2))
+                    if (sms) row.put("body", (cursor.getString(1) ?: "").take(160))
+                    else row.put("name", cursor.getString(1) ?: "")
+                    out.put(row)
+                }
+            }
+        }
+        return out.toString()
+    }
+
+    /** The phone's own camera app, for video, night mode and everything else. */
+    @JavascriptInterface
+    fun openCamera(token: String) {
+        if (!validToken(token)) return
+        runCatching {
+            activity.startActivity(
+                Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }
     }
