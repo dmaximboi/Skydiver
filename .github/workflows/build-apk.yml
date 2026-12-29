@@ -46,10 +46,10 @@ jobs:
         env:
           SKYDIVE_KEYSTORE_BASE64: ${{ secrets.SKYDIVE_KEYSTORE_BASE64 }}
           SKYDIVE_KEYSTORE_PASSWORD: ${{ secrets.SKYDIVE_KEYSTORE_PASSWORD }}
-          SKYDIVE_KEY_ALIAS: ${{ secrets.SKYDIVE_KEY_ALIAS }}
+          SKYDIVE_KEY_ALIAS: skydive
           SKYDIVE_KEY_PASSWORD: ${{ secrets.SKYDIVE_KEY_PASSWORD }}
         run: |
-          if [ -n "$SKYDIVE_KEYSTORE_BASE64" ] && [ -n "$SKYDIVE_KEYSTORE_PASSWORD" ] && [ -n "$SKYDIVE_KEY_ALIAS" ] && [ -n "$SKYDIVE_KEY_PASSWORD" ]; then
+          if [ -n "$SKYDIVE_KEYSTORE_BASE64" ] && [ -n "$SKYDIVE_KEYSTORE_PASSWORD" ] && [ -n "$SKYDIVE_KEY_PASSWORD" ]; then
             printf '%s' "$SKYDIVE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ runner.temp }}/skydive.jks"
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "Persistent signing keystore loaded."
@@ -64,7 +64,7 @@ jobs:
         env:
           SKYDIVE_KEYSTORE_PATH: ${{ runner.temp }}/skydive.jks
           SKYDIVE_KEYSTORE_PASSWORD: ${{ secrets.SKYDIVE_KEYSTORE_PASSWORD }}
-          SKYDIVE_KEY_ALIAS: ${{ secrets.SKYDIVE_KEY_ALIAS }}
+          SKYDIVE_KEY_ALIAS: skydive
           SKYDIVE_KEY_PASSWORD: ${{ secrets.SKYDIVE_KEY_PASSWORD }}
         run: |
           gradle assembleSafeRelease assembleFullRelease --no-daemon
