@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, Search, Share2, Upload, X } from "lucide-react";
+import { hasDevice, requestPermission } from "../../services/device";
 import type { SkyDivePhoto } from "../../types/skydive";
 
 interface GalleryScreenProps {
@@ -14,13 +15,14 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
   onBack,
 }) => {
   const [query, setQuery] = useState(initialQuery);
-  const [galleryPhotos, setGalleryPhotos] = useState<SkyDivePhoto[]>(photos);
+  const [imported, setImported] = useState<SkyDivePhoto[]>([]);
+  const galleryPhotos = useMemo(() => [...imported, ...photos], [imported, photos]);
   const pickerRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<SkyDivePhoto | null>(null);
 
   const importPhotos = (files: FileList | null) => {
     if (!files?.length) return;
-    const imported = Array.from(files).filter((file) => file.type.startsWith("image/")).map((file, index) => ({
+    const added = Array.from(files).filter((file) => file.type.startsWith("image/")).map((file, index) => ({
       id: "local-" + Date.now() + "-" + index,
       title: file.name,
       dateLabel: new Date(file.lastModified).toLocaleString(),
@@ -29,7 +31,7 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
       cameraMeta: (file.size / 1024 / 1024).toFixed(2) + " MB",
       dataUrl: URL.createObjectURL(file),
     }));
-    setGalleryPhotos((current) => [...imported, ...current]);
+    setImported((current) => [...added, ...current]);
   };
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
@@ -158,8 +160,9 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
           {filtered.length === 0 ? (
             <div className="rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] p-6 text-center space-y-2">
               <p className="text-[13px] font-semibold text-[#262626]">{query ? "No matching photos found." : "Your gallery is empty."}</p>
-              <p className="text-[11px] text-[#737373]">Choose photos from your device. Android will show its system photo picker and only share the items you select.</p>
-              <button type="button" onClick={() => pickerRef.current?.click()} className="mx-auto px-4 py-2 rounded-full bg-[#171717] text-white text-[12px] font-semibold">Choose photos</button>
+              <p className="text-[11px] text-[#737373]">Allow photo access to see your phone's gallery here, or pick a few photos.</p>
+              {hasDevice() && <button type="button" onClick={() => requestPermission("media")} className="mx-auto block px-4 py-2 rounded-full bg-[#171717] text-white text-[12px] font-semibold">Allow access to phone photos</button>}
+              <button type="button" onClick={() => pickerRef.current?.click()} className="mx-auto px-4 py-2 rounded-full border border-[#D4D4D4] text-[12px] font-semibold">Pick photos</button>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5">
@@ -173,6 +176,7 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
                   <div className="aspect-[4/3] bg-[#171717] overflow-hidden">
                     <img
                       src={photo.dataUrl}
+                      loading="lazy"
                       alt={photo.title}
                       className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
                     />

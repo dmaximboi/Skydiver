@@ -141,7 +141,7 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
   // Wallpaper selection: use selected image wallpaper, or calm dark monochrome art-deco / obsidian gradient fallback for dot-split
   const activeWp = useMemo(
     () => WALLPAPER_OPTIONS.find((w) => w.id === settings.wallpaperId),
-    [settings.wallpaperId]
+    [settings]
   );
 
   const wallpaperUrl = useMemo(() => {

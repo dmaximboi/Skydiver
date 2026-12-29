@@ -357,10 +357,10 @@ export const ArtifactStudioScreen: React.FC<ArtifactStudioScreenProps> = ({
       newExt === "html"
         ? `<!doctype html>\n<html>\n<body>\n  <h1>${newFileName}</h1>\n</body>\n</html>`
         : newExt === "xlsx" || newExt === "csv"
-          ? "Item,Quantity,Unit Cost\nPrototype,1,250"
-          : newExt === "pptx"
-            ? `# ${newFileName}\n- Executive overview\n- Key deliverables\n\n---\n\n# Next Steps\n- Timeline and ownership`
-            : `# ${newFileName}\n\n## Overview\nCreated inside Artifact Studio.`;
+          ? ""
+          : newExt === "pptx" || newExt === "docx" || newExt === "pdf" || newExt === "md"
+            ? `# ${newFileName}\n`
+            : "";
 
     const targetFolder = sanitizeFolderName(newFolder.trim() || "Documents");
     onCreateArtifact({

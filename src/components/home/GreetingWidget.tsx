@@ -37,7 +37,7 @@ export const GreetingWidget: React.FC<GreetingWidgetProps> = ({
             onDark ? "text-[#FFFFFF]" : "text-[#000000]"
           }`}
         >
-          {userName || "Ayuba"}
+          {userName || "there"}
         </h1>
         <svg
           aria-hidden="true"

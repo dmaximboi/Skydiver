@@ -37,7 +37,6 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_WALLPAPER_FRAMING,
   INITIAL_CONVERSATIONS,
-  INITIAL_GALLERY_PHOTOS,
   INITIAL_NOTES,
   INITIAL_NOTIFICATIONS,
   INITIAL_TASKS,
@@ -111,6 +110,8 @@ import {
 } from "./components/intelligence/PhoneIntelligenceScreen";
 import { SensorToolsDrawer } from "./components/DesktopCompanionPanel";
 import { UpdateButton } from "./components/UpdateButton";
+import { Onboarding } from "./components/Onboarding";
+import { hasDevice, requestPermission, toIndexedFiles, toPhotos, useDevice } from "./services/device";
 import { SkyDiveLandingPage } from "./components/landing/SkyDiveLandingPage";
 import { apiUrl } from "./services/apiUrl";
 import {
@@ -169,6 +170,12 @@ export default function App() {
     refreshBattery();
     const interval = window.setInterval(refreshBattery, 30000);
     return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    const back = () => setScreen("home");
+    window.addEventListener("skydive-back", back);
+    return () => window.removeEventListener("skydive-back", back);
   }, []);
 
   const isLandscape = viewport.width > viewport.height && viewport.width >= 520;
@@ -319,6 +326,20 @@ export default function App() {
     loadArtifactHistory()
   );
 
+  const { status: deviceStatus, media: deviceMedia } = useDevice();
+  const devicePhotos = React.useMemo(() => toPhotos(deviceMedia), [deviceMedia]);
+  const devicePhotosRef = useRef(devicePhotos);
+  devicePhotosRef.current = devicePhotos;
+
+  // Android is the source of truth for what is allowed.
+  useEffect(() => {
+    if (!deviceStatus) return;
+    const { camera, microphone, contacts, location } = deviceStatus;
+    setSettings((prev) => ({ ...prev, permissions: { ...prev.permissions, camera, microphone, contacts, location } }));
+    setContactsAccessGranted(contacts);
+    setDeviceContacts(contacts ? getNativeContacts() : []);
+  }, [deviceStatus]);
+
   const [externalIndexedFiles, setExternalIndexedFiles] = useState<
     IndexedFileMetadata[]
   >(() => loadIndexedFiles());
@@ -340,8 +361,8 @@ export default function App() {
   } | null>(null);
 
   const indexedFiles = React.useMemo(
-    () => mergeArtifactsIntoFileIndex(externalIndexedFiles, artifacts),
-    [artifacts, externalIndexedFiles]
+    () => mergeArtifactsIntoFileIndex([...toIndexedFiles(deviceMedia), ...externalIndexedFiles], artifacts),
+    [artifacts, externalIndexedFiles, deviceMedia]
   );
 
   // Live Task Notification & Media Playback
@@ -613,8 +634,18 @@ export default function App() {
           const q = String(args.query || "");
           setGalleryQuery(q);
           setScreen("gallery");
-          appendLog("search_gallery", "USER_SELECTED_MEDIA", true, q || "All selected images");
-          executed.push({ name: call.name, summary: "Opened Gallery. Search applies only to media the user has selected through Android's picker." });
+          const matches = devicePhotosRef.current.filter((p) =>
+            `${p.title} ${p.dateLabel}`.toLowerCase().includes(q.toLowerCase())
+          );
+          appendLog("search_gallery", "READ_MEDIA_IMAGES", devicePhotosRef.current.length > 0, q || "All photos");
+          executed.push({
+            name: call.name,
+            summary: !devicePhotosRef.current.length
+              ? "No phone photos are available. Allow photo access in Settings > Permissions."
+              : matches.length
+                ? `Found ${matches.length} photo(s): ${matches.slice(0, 5).map((p) => p.title).join(", ")}.`
+                : `No photo name or date matches "${q}". SkyDive cannot search what is inside pictures.`,
+          });
         } else if (call.name === "draft_message") {
           const recipient = String(args.recipient || "");
           const body = String(args.body || "");
@@ -1561,6 +1592,11 @@ export default function App() {
   );
 
   const handleGrantFolderAccess = async () => {
+    // Android WebView has no folder picker; ask for media access instead.
+    if (hasDevice()) {
+      requestPermission("media");
+      return;
+    }
     try {
       const res = await indexDirectoryWithFileSystemAccess(
         monitoringConfig.excludedFolders,
@@ -1751,8 +1787,9 @@ export default function App() {
         isMinimalHomeActive ? "bg-[#0A0A0A]" : "bg-[#F5F5F5]"
       }`}
     >
-      {/* Minimal Android Status Bar */}
-      <div
+      {/* Status strip for the browser preview only; the phone has its own. */}
+      {window.NativeLauncher && <div className="h-2 shrink-0" />}
+      {!window.NativeLauncher && <div
         className={`relative z-30 flex items-center justify-end px-4 md:px-7 pt-1.5 pb-1 text-[11px] font-semibold shrink-0 select-none ${
           isMinimalHomeActive
             ? "bg-[#0A0A0A]/90 text-[#FFFFFF]"
@@ -1786,7 +1823,7 @@ export default function App() {
           {batteryLevel !== null && <span className="font-mono-tabular text-[10.5px]">{batteryLevel}%</span>}
           <Battery className="w-4 h-4" />
         </div>
-      </div>
+      </div>}
 
       {/* Active Launcher Screen Viewport */}
       <div
@@ -1834,7 +1871,7 @@ export default function App() {
                 notes: notes.length,
                 tasksPending: pendingTasksCount,
                 conversations: conversations.length,
-                photos: INITIAL_GALLERY_PHOTOS.length,
+                photos: devicePhotos.length,
                 artifacts: artifacts.length,
                 indexedFiles: indexedFiles.length,
               }}
@@ -2016,7 +2053,7 @@ export default function App() {
                   notes: notes.length,
                   tasksPending: pendingTasksCount,
                   conversations: conversations.length,
-                  photos: INITIAL_GALLERY_PHOTOS.length,
+                  photos: devicePhotos.length,
                 }}
                 onNavigate={handleNavigate}
                 artifacts={artifacts}
@@ -2050,7 +2087,7 @@ export default function App() {
                   notes: notes.length,
                   tasksPending: pendingTasksCount,
                   conversations: conversations.length,
-                  photos: INITIAL_GALLERY_PHOTOS.length,
+                  photos: devicePhotos.length,
                   artifacts: artifacts.length,
                   indexedFiles: indexedFiles.length,
                 }}
@@ -2155,7 +2192,7 @@ export default function App() {
 
         {screen === "gallery" && (
           <GalleryScreen
-            photos={INITIAL_GALLERY_PHOTOS}
+            photos={devicePhotos}
             initialQuery={galleryQuery}
             onBack={() => setScreen("home")}
           />
@@ -2255,7 +2292,22 @@ export default function App() {
             onClearPendingSummarize={() => setPendingSummarizeTarget(null)}
             indexedFiles={indexedFiles}
             artifacts={artifacts}
-            folders={permittedFolders}
+            folders={
+              deviceMedia.length
+                ? [
+                    {
+                      id: "device-media",
+                      label: "Phone media (photos, videos, audio)",
+                      pathUri: "device:media",
+                      mode: "browser-picker" as const,
+                      grantedAt: "Allowed in Android",
+                      fileCount: deviceMedia.length,
+                      lastScannedAt: "just now",
+                    },
+                    ...permittedFolders,
+                  ]
+                : permittedFolders
+            }
             monitoringConfig={monitoringConfig}
             newFileEvents={newFileEvents}
             onGrantFolderAccess={handleGrantFolderAccess}
@@ -2453,7 +2505,7 @@ export default function App() {
       </div>
 
       {/* Minimal Android System Navigation Gesture Bar (on sub-screens) */}
-      {screen !== "home" && (
+      {screen !== "home" && !window.NativeLauncher && (
         <div className="bg-[#171717] text-[#FFFFFF] border-t border-[#262626] px-8 py-2 flex items-center justify-around shrink-0">
           <button
             type="button"
@@ -2482,6 +2534,7 @@ export default function App() {
         </div>
       )}
       <UpdateButton variant="banner" />
+      <Onboarding name={settings.userName} onDone={(userName) => setSettings((prev) => ({ ...prev, userName }))} />
       {showStartup && (
         <div className="fixed inset-0 z-[100] bg-[#090909] text-white flex flex-col items-center justify-center px-6 py-10 animate-in fade-in duration-300">
           <div className="w-16 h-16 rounded-[22px] border border-white/20 bg-white text-black flex items-center justify-center text-[30px] font-black shadow-2xl">S</div>

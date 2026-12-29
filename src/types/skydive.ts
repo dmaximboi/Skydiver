@@ -24,7 +24,9 @@ export type WallpaperId =
   | "sand-ripples"
   | "still-lake"
   | "solitary-tree"
-  | "storm-grass";
+  | "storm-grass"
+  | "custom"
+  | `art-${string}`;
 
 export interface WeatherData {
   tempC: number;

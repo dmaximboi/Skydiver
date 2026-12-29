@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { openDeviceFile } from "../../services/device";
 import {
   FileText,
   FolderOpen,
@@ -249,6 +250,16 @@ export const FileExplorerTab: React.FC<FileExplorerTabProps> = ({
 
                 {/* Action Row */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {file.id.startsWith("dev-") && (
+                    <button
+                      type="button"
+                      onClick={() => openDeviceFile(file)}
+                      className="px-2.5 py-1 rounded-lg bg-[#171717] text-[#FFFFFF] text-[11px] font-semibold"
+                    >
+                      Open
+                    </button>
+                  )}
+
                   {file.artifactId && (
                     <button
                       type="button"

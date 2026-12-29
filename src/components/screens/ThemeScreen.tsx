@@ -9,6 +9,7 @@ import type {
 import {
   DEFAULT_WALLPAPER_FRAMING,
   WALLPAPER_OPTIONS,
+  saveCustomWallpaper,
 } from "../../services/skydiveStore";
 import { MonoSwitch } from "../ui/MonoSwitch";
 
@@ -44,6 +45,7 @@ export const ThemeScreen: React.FC<ThemeScreenProps> = ({
   const selectWallpaper = (id: WallpaperId) => {
     onUpdate({
       ...settings,
+      wallpaperFraming: { ...DEFAULT_WALLPAPER_FRAMING },
       wallpaperId: id,
     });
   };
@@ -388,6 +390,22 @@ export const ThemeScreen: React.FC<ThemeScreenProps> = ({
             <h2 className="text-[13px] font-bold text-[#171717] px-1">
               Wallpaper Collection ({WALLPAPER_OPTIONS.length})
             </h2>
+            <label className="block w-full text-center py-3 rounded-2xl bg-[#171717] text-white text-[13px] font-semibold">
+              Use my own photo
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  saveCustomWallpaper(file)
+                    .then(() => selectWallpaper("custom"))
+                    .catch(() => window.alert("That picture could not be used. Try another one."));
+                }}
+              />
+            </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {WALLPAPER_OPTIONS.map((wp) => {
                 const selected = settings.wallpaperId === wp.id;

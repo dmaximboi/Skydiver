@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { appIcon } from "../AppIcon";
 import {
   ArrowLeft,
   AppWindow,
@@ -217,7 +218,7 @@ export const AppDrawerScreen: React.FC<{
         name: app.label,
         subtitle: app.packageName,
         group: "Android Apps" as const,
-        Icon: AppWindow,
+        Icon: appIcon(app.packageName, AppWindow),
         action: () => launch("android:" + app.packageName, () => {
           const opened = window.NativeLauncher?.launchPackage?.(app.packageName) ?? false;
           if (!opened) window.alert(app.label + " could not be opened. It may have been removed or disabled.");

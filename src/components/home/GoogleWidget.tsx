@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { appIcon } from "../AppIcon";
 import {
   CalendarDays,
   ChevronRight,
@@ -119,7 +120,7 @@ export const GoogleWidget: React.FC<GoogleWidgetProps> = ({
         <div className="p-3 overflow-y-auto skydive-scroll">
           <div className="grid grid-cols-4 gap-x-1 gap-y-3">
             {googleApps.map((app) => {
-              const Icon = getGoogleIcon(app.id);
+              const Icon = appIcon(app.packageName, getGoogleIcon(app.id));
               return (
                 <button
                   key={app.packageName}
@@ -154,7 +155,7 @@ export const GoogleWidget: React.FC<GoogleWidgetProps> = ({
         <div className="rounded-2xl bg-[#F5F5F5] border border-[#E5E5E5] p-1.5 flex items-center gap-1 shadow-[0_2px_8px_rgba(0,0,0,0.04)]">
           <div className="flex-1 grid grid-cols-4 gap-1 min-w-0">
             {primaryApps.map((app) => {
-              const Icon = getGoogleIcon(app.id);
+              const Icon = appIcon(app.packageName, getGoogleIcon(app.id));
               return (
                 <button
                   key={app.packageName}
@@ -193,7 +194,7 @@ export const GoogleWidget: React.FC<GoogleWidgetProps> = ({
       <div className="rounded-[20px] sm:rounded-[24px] bg-[#F5F5F5] border border-[#E5E5E5] p-1.5 sm:p-2.5 flex flex-col justify-between shadow-[0_2px_8px_rgba(0,0,0,0.04)] h-full min-h-0">
         <div className="flex-1 min-h-0 grid grid-cols-2 grid-rows-2 gap-1.5 sm:gap-2">
           {primaryApps.map((app) => {
-            const Icon = getGoogleIcon(app.id);
+            const Icon = appIcon(app.packageName, getGoogleIcon(app.id));
             return (
               <button
                 key={app.packageName}

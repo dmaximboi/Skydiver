@@ -87,125 +87,17 @@ export function inferMimeFromExt(extension: string): string {
   return map[ext] || "application/octet-stream";
 }
 
-export const INITIAL_PERMITTED_FOLDERS: PermittedFolderEntry[] = [
-  {
-    id: "fld-downloads",
-    label: "Downloads (Android SAF Preview)",
-    pathUri: "content://com.android.externalstorage.documents/tree/primary%3ADownloads",
-    mode: "android-simulated",
-    grantedAt: "Today, 8:30 AM",
-    fileCount: 3,
-    lastScannedAt: "Today, 9:45 AM",
-  },
-  {
-    id: "fld-documents",
-    label: "Documents (Android SAF Preview)",
-    pathUri: "content://com.android.externalstorage.documents/tree/primary%3ADocuments",
-    mode: "android-simulated",
-    grantedAt: "Today, 8:30 AM",
-    fileCount: 2,
-    lastScannedAt: "Today, 9:45 AM",
-  },
-  {
-    id: "fld-pictures",
-    label: "Pictures (Android MediaStore Preview)",
-    pathUri: "content://media/external/images/media",
-    mode: "android-simulated",
-    grantedAt: "Today, 8:30 AM",
-    fileCount: 1,
-    lastScannedAt: "Today, 9:45 AM",
-  },
-];
+export const INITIAL_PERMITTED_FOLDERS: PermittedFolderEntry[] = [];
 
-export const INITIAL_INDEXED_FILES: IndexedFileMetadata[] = [
-  {
-    id: "idx-dl-1",
-    name: "Q4_Mobile_Product_Brief.pdf",
-    extension: "pdf",
-    mimeType: "application/pdf",
-    sizeBytes: 1_840_200,
-    createdAt: "Today, 9:12 AM",
-    updatedAt: "Today, 9:12 AM",
-    uri: "content://downloads/Q4_Mobile_Product_Brief.pdf",
-    sourceFolder: "Downloads",
-    category: "downloads",
-    origin: "indexed",
-    summaryText:
-      "Sample SAF metadata entry. Grant a real device folder via 'Grant Folder Access' to parse live local PDF, DOCX, XLSX, PPTX, or TXT files directly without duplication.",
-  },
-  {
-    id: "idx-dl-2",
-    name: "Android_Launcher_Benchmark.csv",
-    extension: "csv",
-    mimeType: "text/csv",
-    sizeBytes: 48_640,
-    createdAt: "Yesterday, 6:18 PM",
-    updatedAt: "Yesterday, 6:18 PM",
-    uri: "content://downloads/Android_Launcher_Benchmark.csv",
-    sourceFolder: "Downloads",
-    category: "downloads",
-    origin: "indexed",
-  },
-  {
-    id: "idx-dl-3",
-    name: "Studio_Audio_Recording.mp3",
-    extension: "mp3",
-    mimeType: "audio/mpeg",
-    sizeBytes: 9_420_000,
-    createdAt: "Dec 14, 3:05 PM",
-    updatedAt: "Dec 14, 3:05 PM",
-    uri: "content://downloads/Studio_Audio_Recording.mp3",
-    sourceFolder: "Downloads",
-    category: "audio",
-    origin: "indexed",
-  },
-  {
-    id: "idx-doc-1",
-    name: "University_Seminar_Notes.docx",
-    extension: "docx",
-    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    sizeBytes: 620_400,
-    createdAt: "Dec 13, 11:40 AM",
-    updatedAt: "Dec 13, 11:40 AM",
-    uri: "content://documents/University_Seminar_Notes.docx",
-    sourceFolder: "Documents",
-    category: "documents",
-    origin: "indexed",
-  },
-  {
-    id: "idx-doc-2",
-    name: "Design_Sprint_Deck.pptx",
-    extension: "pptx",
-    mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    sizeBytes: 14_250_000,
-    createdAt: "Dec 11, 4:50 PM",
-    updatedAt: "Dec 11, 4:50 PM",
-    uri: "content://documents/Design_Sprint_Deck.pptx",
-    sourceFolder: "Documents",
-    category: "documents",
-    origin: "indexed",
-  },
-  {
-    id: "idx-img-1",
-    name: "Monochrome_Hardware_Shot.png",
-    extension: "png",
-    mimeType: "image/png",
-    sizeBytes: 4_120_000,
-    createdAt: "Dec 10, 2:10 PM",
-    updatedAt: "Dec 10, 2:10 PM",
-    uri: "content://media/external/images/Monochrome_Hardware_Shot.png",
-    sourceFolder: "Pictures",
-    category: "images",
-    origin: "indexed",
-  },
-];
+export const INITIAL_INDEXED_FILES: IndexedFileMetadata[] = [];
 
 export function loadIndexedFiles(): IndexedFileMetadata[] {
   try {
     const raw = localStorage.getItem(FILE_INDEX_KEY);
     if (!raw) return INITIAL_INDEXED_FILES;
     const parsed = JSON.parse(raw) as IndexedFileMetadata[];
-    return Array.isArray(parsed) ? parsed : INITIAL_INDEXED_FILES;
+    // Drop the sample entries saved by earlier builds, and device entries (re-read live).
+    return Array.isArray(parsed) ? parsed.filter((f) => !/^(idx-|dev-)/.test(f.id)) : INITIAL_INDEXED_FILES;
   } catch {
     return INITIAL_INDEXED_FILES;
   }
@@ -225,7 +117,7 @@ export function loadPermittedFolders(): PermittedFolderEntry[] {
     const raw = localStorage.getItem(PERMITTED_FOLDERS_KEY);
     if (!raw) return INITIAL_PERMITTED_FOLDERS;
     const parsed = JSON.parse(raw) as PermittedFolderEntry[];
-    return Array.isArray(parsed) ? parsed : INITIAL_PERMITTED_FOLDERS;
+    return Array.isArray(parsed) ? parsed.filter((f) => f.mode !== "android-simulated") : INITIAL_PERMITTED_FOLDERS;
   } catch {
     return INITIAL_PERMITTED_FOLDERS;
   }

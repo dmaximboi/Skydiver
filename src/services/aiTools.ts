@@ -114,7 +114,7 @@ export const SKYDIVE_TOOLS = [
   {
     type: "function" as const,
     name: "search_gallery",
-    description: "Filter Gallery by filenames and metadata for images the user selected from Android. Does not scan all device photos.",
+    description: "Search the phone's photos by file name or date (needs photo access). Cannot see inside pictures.",
     parameters: {
       type: "object",
       properties: {
@@ -594,7 +594,7 @@ export function buildLauncherSystemPrompt(body: ChatRequestBody): string {
     "DEVICE ACCESS AND CONSENT:",
     "- The Android bridge can enumerate launcher-visible installed apps and launch their packages. An app that is not installed or cannot be launched must be reported as unavailable.",
     "- Camera and microphone access require Android runtime permission. Ask the user to grant access through the visible system prompt; stop using the stream when the session ends. Never imply background recording.",
-    "- Gallery/file access is limited to items and folders the user explicitly selects or grants through Android's picker/document provider. Do not claim unrestricted access to all storage, private app data, or every photo.",
+    "- With photo/media access, Gallery and Phone Intelligence list the phone's photos, videos and audio by name, size and date. You cannot see inside pictures or read other apps' private data or documents the user has not picked.",
     "- Calls use the Android dialler hand-off; messages are drafts handed to a messaging app. Do not claim calls were placed or messages were sent unless the device confirms that outcome.",
     "- Notifications shown inside the launcher are only the notification records actually provided in live context. Do not claim access to all Android notifications unless a notification-listener permission and its data are explicitly available.",
     "- Contacts, SMS inbox contents, call history, location, sensors, and background services are not automatically available. Use them only when a dedicated tool/API and the user's consent are present.",

@@ -33,6 +33,8 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONArray
 import org.json.JSONObject
@@ -62,6 +64,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private val updater by lazy { Updater(this) }
+
+    private val device = DeviceBridge(this, { it.isNotEmpty() && it == bridgeToken }) { notifyPermissions() }
+
+    private fun notifyPermissions() {
+        if (::webView.isInitialized) {
+            webView.evaluateJavascript("window.dispatchEvent(new Event('skydive-permissions'))", null)
+        }
+    }
 
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -123,6 +133,7 @@ class MainActivity : ComponentActivity() {
             }
             addJavascriptInterface(NativeBridge(), "NativeLauncher")
             addJavascriptInterface(voice, "NativeVoice")
+            addJavascriptInterface(device, "NativeDevice")
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     bridgeToken = null
@@ -134,6 +145,7 @@ class MainActivity : ComponentActivity() {
                 ): WebResourceResponse? {
                     val uri = request.url
                     if (uri.host == "appassets.androidplatform.net") {
+                        if (uri.path?.startsWith("/device/") == true) return device.thumbnail(uri.path!!)
                         val mappedPath = if (uri.path.isNullOrEmpty() || uri.path == "/") {
                             "/www/index.html"
                         } else {
@@ -227,6 +239,23 @@ class MainActivity : ComponentActivity() {
         }
 
         setContentView(webView)
+
+        // Newer Android draws apps under the system bars; keep the launcher clear of them and the keyboard.
+        val frame = findViewById<android.view.View>(android.R.id.content)
+        frame.setBackgroundColor(android.graphics.Color.BLACK)
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        notifyPermissions()
     }
 
     override fun onDestroy() {
@@ -239,6 +268,8 @@ class MainActivity : ComponentActivity() {
     override fun onBackPressed() {
         if (webView.canGoBack()) {
             webView.goBack()
+        } else {
+            webView.evaluateJavascript("window.dispatchEvent(new Event('skydive-back'))", null)
         }
         // Home launchers stay on home instead of finishing.
     }
