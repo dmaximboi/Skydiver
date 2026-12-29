@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val updater by lazy { Updater(this) }
+
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
@@ -229,6 +231,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         voice.release()
+        updater.release()
         super.onDestroy()
     }
 
@@ -455,6 +458,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
             return result.toString()
+        }
+
+        @JavascriptInterface
+        fun versionCode(): Int = BuildConfig.VERSION_CODE
+
+        @JavascriptInterface
+        fun installUpdate(token: String) {
+            if (token != bridgeToken) return
+            runOnUiThread { runCatching { updater.install() } }
         }
 
         @JavascriptInterface

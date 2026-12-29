@@ -33,6 +33,8 @@ export interface NativeLauncherBridge {
   hasNotificationAccess?: () => boolean;
   listNotifications?: (token: string) => string;
   hasNotificationFeature?: () => boolean;
+  versionCode?: () => number;
+  installUpdate?: (token: string) => void;
   clearNotifications?: (token: string) => boolean;
   dismissNotification?: (token: string, id: string) => boolean;
   batteryLevel?: () => number;

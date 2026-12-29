@@ -93,7 +93,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: SkyDive Latest Build
+          name: SkyDive build ${{ github.run_number }}
           body: Latest compiled SkyDive Android launcher APK.
           make_latest: "true"
           files: android/app/build/outputs/apk/SkyDive*.apk

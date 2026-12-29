@@ -110,6 +110,7 @@ import {
   type PhoneIntelTab,
 } from "./components/intelligence/PhoneIntelligenceScreen";
 import { SensorToolsDrawer } from "./components/DesktopCompanionPanel";
+import { UpdateButton } from "./components/UpdateButton";
 import { SkyDiveLandingPage } from "./components/landing/SkyDiveLandingPage";
 import { apiUrl } from "./services/apiUrl";
 import {
@@ -2480,6 +2481,7 @@ export default function App() {
           </button>
         </div>
       )}
+      <UpdateButton variant="banner" />
       {showStartup && (
         <div className="fixed inset-0 z-[100] bg-[#090909] text-white flex flex-col items-center justify-center px-6 py-10 animate-in fade-in duration-300">
           <div className="w-16 h-16 rounded-[22px] border border-white/20 bg-white text-black flex items-center justify-center text-[30px] font-black shadow-2xl">S</div>

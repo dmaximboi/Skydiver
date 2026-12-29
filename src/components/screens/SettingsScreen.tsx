@@ -9,6 +9,7 @@ import {
   rememberModel,
   testAIProviderConnection,
 } from "../../services/aiService";
+import { UpdateButton } from "../UpdateButton";
 import { MonoSwitch } from "../ui/MonoSwitch";
 import { BuiltInKeypad } from "../home/BuiltInKeypad";
 import { hasNativeNotificationAccess, hasNativeNotificationFeature, openNativeNotificationAccessSettings } from "../../services/nativeBridge";
@@ -409,6 +410,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             ))}
           </>
         )}
+
+        {page === "about" && <UpdateButton variant="settings" />}
 
         {page === "about" && (
           <>
