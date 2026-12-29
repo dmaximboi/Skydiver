@@ -1,3 +1,4 @@
+import { getInstalledDeviceApps } from "./nativeBridge";
 // Tool definitions and system prompt for the launcher assistant.
 export const SKYDIVE_TOOLS = [
   {
@@ -604,6 +605,7 @@ export function buildLauncherSystemPrompt(body: ChatRequestBody): string {
     "- Use the matching function tool for supported actions and chain related actions when useful. If no matching tool exists, explain the limitation instead of simulating the action.",
     "- Before sensitive access or an external action, explain what data is needed and obtain the user's explicit approval where the platform requires it.",
     "- Keep replies concise, calm and actionable. Clearly distinguish a prepared draft from a completed action.",
+    `Installed apps (name=package): ${getInstalledDeviceApps().slice(0, 150).map((a) => `${a.label}=${a.packageName}`).join("; ") || "Not available"}.`,
     `LIVE STATE: layout=${body.context?.activeTheme || "minimal"}, wallpaper=${body.context?.activeWallpaper || "dot-split"}.`,
     `Pending tasks (${body.context?.pendingTasksCount ?? 0}): ${body.context?.tasksSummary || "None"}.`,
     `Saved notes (${body.context?.notesCount ?? 0}): ${body.context?.notesSummary || "None"}.`,

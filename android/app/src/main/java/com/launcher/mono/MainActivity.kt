@@ -52,6 +52,15 @@ class MainActivity : ComponentActivity() {
     private val keyStore by lazy { AIKeyStore(this) }
     @Volatile private var bridgeToken: String? = null
 
+    private val voice = VoiceBridge(this, { it.isNotEmpty() && it == bridgeToken }) { event, id, data ->
+        if (id.matches(Regex("[A-Za-z0-9_]+"))) {
+            val encoded = Base64.encodeToString(data.toByteArray(), Base64.NO_WRAP)
+            runOnUiThread {
+                webView.evaluateJavascript("window.__skydiveVoice && window.__skydiveVoice('$event','$id','$encoded')", null)
+            }
+        }
+    }
+
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
@@ -111,6 +120,7 @@ class MainActivity : ComponentActivity() {
                 mediaPlaybackRequiresUserGesture = false
             }
             addJavascriptInterface(NativeBridge(), "NativeLauncher")
+            addJavascriptInterface(voice, "NativeVoice")
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     bridgeToken = null
@@ -215,6 +225,11 @@ class MainActivity : ComponentActivity() {
         }
 
         setContentView(webView)
+    }
+
+    override fun onDestroy() {
+        voice.release()
+        super.onDestroy()
     }
 
     @Deprecated("Deprecated in Java")
@@ -405,8 +420,8 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
-        fun listContacts(): String {
-            if (!hasContactsPermission()) return "[]"
+        fun listContacts(token: String): String {
+            if (token != bridgeToken || !hasContactsPermission()) return "[]"
             val result = JSONArray()
             val projection = arrayOf(
                 ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
@@ -443,6 +458,9 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun hasNotificationFeature(): Boolean = BuildConfig.FULL_ACCESS
+
+        @JavascriptInterface
         fun openNotificationAccessSettings() {
             runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
@@ -451,16 +469,19 @@ class MainActivity : ComponentActivity() {
         fun hasNotificationAccess(): Boolean = SkyDiveNotificationListener.hasAccess(this@MainActivity)
 
         @JavascriptInterface
-        fun listNotifications(): String = SkyDiveNotificationListener.readStored(this@MainActivity)
+        fun listNotifications(token: String): String =
+            if (token == bridgeToken) SkyDiveNotificationListener.readStored(this@MainActivity) else "[]"
 
         @JavascriptInterface
-        fun clearNotifications(): Boolean {
+        fun clearNotifications(token: String): Boolean {
+            if (token != bridgeToken) return false
             SkyDiveNotificationListener.clearStored(this@MainActivity)
             return true
         }
 
         @JavascriptInterface
-        fun dismissNotification(id: String): Boolean {
+        fun dismissNotification(token: String, id: String): Boolean {
+            if (token != bridgeToken) return false
             SkyDiveNotificationListener.dismissStored(this@MainActivity, id)
             return true
         }

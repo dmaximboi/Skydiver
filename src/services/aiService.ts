@@ -1,4 +1,5 @@
 import type { AIProviderId, PlannedToolCall } from "../types/skydive";
+import { bridgeToken } from "./bridgeToken";
 import { SKYDIVE_TOOLS, buildLauncherSystemPrompt, type ChatRequestBody } from "./aiTools";
 
 // AI calls go straight from the phone to the provider, using the user's own key.
@@ -14,7 +15,7 @@ export interface SendAIMessageResponse {
 const NEEDS_APP = "AI works in the SkyDive Android app, using your own API key.";
 
 // Claimed once at startup, so embedded previews cannot use the saved key.
-const token = window.NativeLauncher?.claimToken?.() ?? "";
+const token = bridgeToken;
 
 const pending = new Map<string, (status: number, body: string) => void>();
 

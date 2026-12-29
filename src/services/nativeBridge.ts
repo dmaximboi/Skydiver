@@ -1,3 +1,4 @@
+import { bridgeToken } from "./bridgeToken";
 /**
  * Thin runtime bridge connecting the web launcher UI to the native Android APK
  * wrapper (`window.NativeLauncher`) when installed on device. Gracefully falls
@@ -27,12 +28,13 @@ export interface NativeLauncherBridge {
   saveFile?: (base64: string, fileName: string, mimeType: string) => boolean;
   hasContactsPermission?: () => boolean;
   requestContactsPermission?: () => boolean;
-  listContacts?: () => string;
+  listContacts?: (token: string) => string;
   openNotificationAccessSettings?: () => void;
   hasNotificationAccess?: () => boolean;
-  listNotifications?: () => string;
-  clearNotifications?: () => boolean;
-  dismissNotification?: (id: string) => boolean;
+  listNotifications?: (token: string) => string;
+  hasNotificationFeature?: () => boolean;
+  clearNotifications?: (token: string) => boolean;
+  dismissNotification?: (token: string, id: string) => boolean;
   batteryLevel?: () => number;
   openDefaultLauncherSettings?: () => void;
 }
@@ -165,6 +167,10 @@ export function recordAppLaunch(appId: string): Record<string, AppUsageRecord> {
 }
 
 
+export function hasNativeNotificationFeature(): boolean {
+  return window.NativeLauncher?.hasNotificationFeature?.() ?? false;
+}
+
 export function hasNativeContactsPermission(): boolean {
   try { return window.NativeLauncher?.hasContactsPermission?.() ?? false; } catch { return false; }
 }
@@ -175,7 +181,7 @@ export function requestNativeContactsPermission(): boolean {
 
 export function getNativeContacts(): Array<{ id: string; name: string; phone: string; role: string; lastContacted: string }> {
   try {
-    const raw = window.NativeLauncher?.listContacts?.();
+    const raw = window.NativeLauncher?.listContacts?.(bridgeToken);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch { return []; }
@@ -191,7 +197,7 @@ export function openNativeNotificationAccessSettings(): void {
 
 export function getNativeNotifications(): Array<{ id: string; app: string; title: string; body: string; time: number; unread: boolean }> {
   try {
-    const raw = window.NativeLauncher?.listNotifications?.();
+    const raw = window.NativeLauncher?.listNotifications?.(bridgeToken);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch { return []; }
@@ -222,9 +228,9 @@ export function launchInstalledApp(packageName: string): boolean {
 }
 
 export function clearNativeNotifications(): boolean {
-  try { return window.NativeLauncher?.clearNotifications?.() ?? false; } catch { return false; }
+  try { return window.NativeLauncher?.clearNotifications?.(bridgeToken) ?? false; } catch { return false; }
 }
 
 export function dismissNativeNotification(id: string): boolean {
-  try { return window.NativeLauncher?.dismissNotification?.(id) ?? false; } catch { return false; }
+  try { return window.NativeLauncher?.dismissNotification?.(bridgeToken, id) ?? false; } catch { return false; }
 }

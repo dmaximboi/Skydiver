@@ -24,6 +24,22 @@ android {
         !keyAliasName.isNullOrBlank() &&
         !keyPasswordValue.isNullOrBlank()
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    flavorDimensions += "access"
+    productFlavors {
+        create("safe") {
+            dimension = "access"
+            buildConfigField("boolean", "FULL_ACCESS", "false")
+        }
+        create("full") {
+            dimension = "access"
+            buildConfigField("boolean", "FULL_ACCESS", "true")
+        }
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {

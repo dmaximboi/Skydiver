@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Pin, Plus, Search, Trash2, Check, Edit3, Sparkles, CheckSquare, Mic, Square } from "lucide-react";
 import type { SkyDiveNote } from "../../types/skydive";
-import { startSpeechCapture, type SpeechRecognitionHandle } from "../../services/speechManager";
+import { isNativeVoice, startSpeechCapture, type SpeechRecognitionHandle } from "../../services/speechManager";
 
 interface NotesScreenProps {
   notes: SkyDiveNote[];
@@ -100,7 +100,7 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
         voiceStreamRef.current = null;
       };
       recorder.start(500);
-      voiceRecognitionRef.current = startSpeechCapture({
+      voiceRecognitionRef.current = isNativeVoice() ? null : startSpeechCapture({
         onTranscript: (transcript) => { voiceTranscriptRef.current = transcript; },
         onError: (message) => setVoiceStatus("Audio is recording. Transcript unavailable: " + message),
         onEnd: () => undefined,

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { ArrowBigUp, CornerDownLeft, Delete, Globe } from "lucide-react";
+import { ArrowBigUp, ArrowBigUpDash, CornerDownLeft, Delete, Globe } from "lucide-react";
 import type { KeypadLayoutSettings } from "../../types/skydive";
 import { DEFAULT_KEYPAD_LAYOUT } from "../../services/skydiveStore";
 
@@ -34,7 +34,9 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
   layout,
   previewMode = false,
 }) => {
-  const [shifted, setShifted] = useState(false);
+  const [shiftMode, setShiftMode] = useState<"off" | "once" | "lock">("off");
+  const shifted = shiftMode !== "off";
+  const lastShiftTap = useRef(0);
   const [symbolMode, setSymbolMode] = useState(false);
   const [cursorGlideActive, setCursorGlideActive] = useState<"left" | "right" | "idle" | null>(null);
 
@@ -54,9 +56,18 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
   const handleChar = (raw: string) => {
     const ch = !symbolMode && shifted ? raw.toUpperCase() : raw;
     onKey(ch);
-    if (!symbolMode && shifted) {
-      setShifted(false);
+    if (!symbolMode && shiftMode === "once") {
+      setShiftMode("off");
     }
+  };
+
+  const handleShift = () => {
+    const now = Date.now();
+    const doubleTap = now - lastShiftTap.current < 400;
+    lastShiftTap.current = now;
+    setShiftMode((mode) =>
+      mode === "off" ? "once" : mode === "once" && doubleTap ? "lock" : "off"
+    );
   };
 
   const preventFocusLoss = (e: React.PointerEvent) => {
@@ -187,8 +198,8 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
           type="button"
           style={{ height: `${cfg.keyHeightPx}px` }}
           onPointerDown={preventFocusLoss}
-          onClick={() => setShifted((s) => !s)}
-          aria-label="Toggle uppercase"
+          onClick={handleShift}
+          aria-label={shiftMode === "lock" ? "Caps Lock on" : "Shift, double tap for Caps Lock"}
           aria-pressed={shifted}
           disabled={symbolMode}
           className={`w-10 sm:w-11 rounded-lg flex items-center justify-center transition-all active:scale-95 shrink-0 ${
@@ -197,11 +208,15 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
               : "text-[#D4D4D4]/85 hover:bg-[#FFFFFF]/10 disabled:opacity-30"
           }`}
         >
-          <ArrowBigUp
-            className={`w-[19px] h-[19px] ${
-              shifted && !symbolMode ? "fill-current" : ""
-            }`}
-          />
+          {shiftMode === "lock" ? (
+            <ArrowBigUpDash className="w-[19px] h-[19px] fill-current" />
+          ) : (
+            <ArrowBigUp
+              className={`w-[19px] h-[19px] ${
+                shifted && !symbolMode ? "fill-current" : ""
+              }`}
+            />
+          )}
         </button>
 
         <div

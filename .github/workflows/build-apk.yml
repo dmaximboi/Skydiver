@@ -67,30 +67,33 @@ jobs:
           SKYDIVE_KEY_ALIAS: ${{ secrets.SKYDIVE_KEY_ALIAS }}
           SKYDIVE_KEY_PASSWORD: ${{ secrets.SKYDIVE_KEY_PASSWORD }}
         run: |
-          gradle assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/SkyDive.apk
+          gradle assembleSafeRelease assembleFullRelease --no-daemon
+          cp app/build/outputs/apk/safe/release/app-safe-release.apk app/build/outputs/apk/SkyDive.apk
+          cp app/build/outputs/apk/full/release/app-full-release.apk app/build/outputs/apk/SkyDive-full.apk
           keytool -list -v -keystore "${SKYDIVE_KEYSTORE_PATH}" -storepass "${SKYDIVE_KEYSTORE_PASSWORD}" -alias "${SKYDIVE_KEY_ALIAS}" | grep -E "Alias name:|SHA256:" >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Build debug APK (fallback when signing secrets are not set)
         if: steps.signing.outputs.signed != 'true'
         working-directory: android
         run: |
-          gradle assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/SkyDive.apk
+          gradle assembleSafeDebug assembleFullDebug --no-daemon
+          cp app/build/outputs/apk/safe/debug/app-safe-debug.apk app/build/outputs/apk/SkyDive.apk
+          cp app/build/outputs/apk/full/debug/app-full-debug.apk app/build/outputs/apk/SkyDive-full.apk
           echo "## SkyDive APK built (debug signature)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload downloadable SkyDive APK
         uses: actions/upload-artifact@v4
         with:
           name: skydive-apk
-          path: android/app/build/outputs/apk/SkyDive.apk
+          path: android/app/build/outputs/apk/SkyDive*.apk
           if-no-files-found: error
 
       - name: Publish latest GitHub Release asset
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: SkyDive Latest Build
           body: Latest compiled SkyDive Android launcher APK.
           make_latest: "true"
-          files: android/app/build/outputs/apk/SkyDive.apk
+          files: android/app/build/outputs/apk/SkyDive*.apk

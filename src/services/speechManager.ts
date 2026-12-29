@@ -1,3 +1,4 @@
+import { bridgeToken } from "./bridgeToken";
 export interface SpeechRecognitionHandle {
   stop: () => void;
 }
@@ -13,7 +14,41 @@ interface SpeechRecognitionInstance {
   stop: () => void;
 }
 
+interface NativeVoice {
+  listen: (token: string, id: string) => void;
+  speak: (token: string, text: string, rate: number, id: string) => void;
+  stop: (token: string) => void;
+}
+
+type VoiceHandler = (event: string, data: string) => void;
+
+declare global {
+  interface Window {
+    NativeVoice?: NativeVoice;
+    __skydiveVoice?: (event: string, id: string, base64: string) => void;
+  }
+}
+
+const handlers = new Map<string, VoiceHandler>();
+let nextId = 0;
+
+function register(handler: VoiceHandler): string {
+  const id = `v${Date.now()}_${nextId++}`;
+  handlers.set(id, handler);
+  window.__skydiveVoice = (event, target, base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    handlers.get(target)?.(event, new TextDecoder().decode(bytes));
+    if (event !== "partial") handlers.delete(target);
+  };
+  return id;
+}
+
+export function isNativeVoice(): boolean {
+  return Boolean(window.NativeVoice);
+}
+
 export function isSpeechRecognitionSupported(): boolean {
+  if (isNativeVoice()) return true;
   const w = window as unknown as {
     SpeechRecognition?: new () => SpeechRecognitionInstance;
     webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
@@ -26,6 +61,22 @@ export function startSpeechCapture(callbacks: {
   onError: (message: string) => void;
   onEnd: () => void;
 }): SpeechRecognitionHandle | null {
+  const native = window.NativeVoice;
+  if (native) {
+    const id = register((event, data) => {
+      if (event === "error") callbacks.onError(data);
+      else if (data) callbacks.onTranscript(data);
+      if (event !== "partial") callbacks.onEnd();
+    });
+    native.listen(bridgeToken, id);
+    return {
+      stop: () => {
+        handlers.delete(id);
+        native.stop(bridgeToken);
+        callbacks.onEnd();
+      },
+    };
+  }
   const w = window as unknown as {
     SpeechRecognition?: new () => SpeechRecognitionInstance;
     webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
@@ -81,6 +132,11 @@ export function speakSkyDiveResponse(
   options: { enabled: boolean; rate?: number; volume?: number },
   onEnd?: () => void
 ): void {
+  if (options.enabled && window.NativeVoice) {
+    const id = register(() => onEnd?.());
+    window.NativeVoice.speak(bridgeToken, text, options.rate ?? 1, id);
+    return;
+  }
   if (!options.enabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
     onEnd?.();
     return;
@@ -100,6 +156,11 @@ export function speakSkyDiveResponse(
 }
 
 export function stopSpeaking(): void {
+  if (window.NativeVoice) {
+    handlers.clear();
+    window.NativeVoice.stop(bridgeToken);
+    return;
+  }
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }

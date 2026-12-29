@@ -234,16 +234,17 @@ export default function App() {
 
   useEffect(() => {
     const refreshNotifications = () => {
-      if (!hasNativeNotificationAccess()) { setNotifications([]); return; }
-      const nativeItems = getNativeNotifications();
-      setNotifications(nativeItems.map((item) => ({
+      const nativeItems = hasNativeNotificationAccess() ? getNativeNotifications() : [];
+      const next = nativeItems.map((item) => ({
         id: item.id,
         app: item.app,
         title: item.title || item.app,
         body: item.body,
         time: new Date(item.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
         unread: item.unread,
-      })));
+      }));
+      // Keep the same array when nothing changed, so the app does not re-render every 5 seconds.
+      setNotifications((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     };
     refreshNotifications();
     const interval = window.setInterval(refreshNotifications, 5000);
@@ -288,6 +289,7 @@ export default function App() {
   const autoVoiceResponseRef = useRef(false);
   const liveVoiceActiveRef = useRef(false);
   const startLiveVoiceRef = useRef<() => void>(() => undefined);
+  const runPromptRef = useRef<(text: string, convId?: string, voice?: boolean) => void>(() => undefined);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearchListening, setIsSearchListening] = useState(false);
@@ -1633,14 +1635,15 @@ export default function App() {
         autoVoiceResponseRef.current = false;
         if (shouldSend && transcript) {
           setAiInput("");
-          handleRunPrompt(transcript, undefined, true);
+          runPromptRef.current(transcript, undefined, true);
         } else {
           liveVoiceActiveRef.current = false;
         }
       },
     });
-  }, [handleRunPrompt]);
+  }, []);
 
+  runPromptRef.current = handleRunPrompt;
   startLiveVoiceRef.current = beginLiveVoiceTurn;
 
   const toggleAiMic = () => {
@@ -1653,18 +1656,9 @@ export default function App() {
       setEyeState("idle");
       return;
     }
+    // Tapping the mic is the consent; Android still shows its own permission dialog.
     if (!settings.permissions.microphone) {
-      setLiveTask({
-        id: `perm-${Date.now()}`,
-        title: "Microphone Permission",
-        description: "Microphone access is currently disabled.",
-        status: "Waiting for permission",
-        error: "Enable Microphone in Settings > Privacy, then start voice again.",
-        progress: 40,
-        startTime: formatShortTime(),
-        steps: [],
-      });
-      return;
+      setSettings((prev) => ({ ...prev, permissions: { ...prev.permissions, microphone: true } }));
     }
     liveVoiceActiveRef.current = true;
     beginLiveVoiceTurn();
