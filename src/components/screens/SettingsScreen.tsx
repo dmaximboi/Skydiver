@@ -14,6 +14,11 @@ import { PermissionList } from "../PermissionList";
 import { MonoSwitch } from "../ui/MonoSwitch";
 import { BuiltInKeypad } from "../home/BuiltInKeypad";
 
+import { loadCustomFeeds, saveCustomFeeds } from "../../services/news";
+import { parseFeed } from "../../services/newsCore";
+import { system } from "../../services/system";
+import { fetchText } from "../../services/web";
+
 interface SettingsScreenProps {
   settings: SkyDiveSettings;
   initialTab?: string;
@@ -26,6 +31,7 @@ const PAGES = [
   { id: "appearance", label: "Display", summary: "Theme and wallpaper" },
   { id: "keyboard", label: "Keyboard", summary: "Key size and spacing" },
   { id: "ai", label: "AI", summary: "Provider, API key, model" },
+  { id: "connections", label: "Connections", summary: "Calendar, email, notifications, news" },
   { id: "voice", label: "Sound and voice", summary: "Spoken replies" },
   { id: "permissions", label: "Privacy", summary: "What SkyDive may use" },
   { id: "about", label: "About", summary: "Version information" },
@@ -134,6 +140,69 @@ const Slider = ({
     />
   </div>
 );
+
+const Connections: React.FC = () => {
+  const [, refresh] = useState(0);
+  const [feeds, setFeeds] = useState(loadCustomFeeds);
+  const [url, setUrl] = useState("");
+  const [category, setCategory] = useState("");
+  const [status, setStatus] = useState("");
+
+  useEffect(() => {
+    const again = () => refresh((v) => v + 1);
+    window.addEventListener("skydive-permissions", again);
+    return () => window.removeEventListener("skydive-permissions", again);
+  }, []);
+
+  const update = (next: typeof feeds) => {
+    setFeeds(next);
+    saveCustomFeeds(next);
+  };
+
+  const add = async () => {
+    const feed = { url: url.trim(), category: category.trim() || "My sources" };
+    if (!/^https:\/\//.test(feed.url)) return setStatus("Enter a full https address of an RSS feed.");
+    setStatus("Checking the feed...");
+    try {
+      const count = parseFeed(await fetchText(feed.url), feed).length;
+      if (!count) return setStatus("No stories found. That address is not an RSS or Atom feed.");
+      update([...feeds.filter((f) => f.url !== feed.url), feed]);
+      setUrl("");
+      setStatus(`Added, ${count} stories.`);
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : "Could not read that feed.");
+    }
+  };
+
+  const field = "w-full rounded-lg border border-[#D4D4D4] px-3 py-2 text-[14px] text-[#171717]";
+  return (
+    <>
+      <Header>AI can use</Header>
+      <Row
+        title="Calendar"
+        summary={system.hasCalendar() ? "Connected. AI can read and add events." : "Tap to connect the calendars on this phone, including Google."}
+        onClick={system.requestCalendar}
+      />
+      <Row
+        title="Notifications"
+        summary={system.canNotify() ? "On. You are told when AI finishes or a task is due." : "Tap to allow alerts from SkyDive."}
+        onClick={system.requestNotifications}
+      />
+      <Row title="Gmail drafts" summary="AI fills in a draft for you to check and send. It cannot read your inbox." />
+      <Row title="Web search" summary="Searches go from this phone. Results are sent to your AI provider." />
+      <Header>Your news sources</Header>
+      {feeds.map((f) => (
+        <Row key={f.url} title={f.category} summary={`${f.url} · tap to remove`} onClick={() => update(feeds.filter((x) => x.url !== f.url))} />
+      ))}
+      <div className="px-5 py-2 space-y-2">
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/feed" aria-label="Feed address" className={field} />
+        <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category name" aria-label="Category name" className={field} />
+        <button type="button" onClick={add} className="px-4 py-2 rounded-lg bg-[#171717] text-white text-[13px] font-semibold">Add source</button>
+        <p className="text-[12px] text-[#737373]">{status || "Added sources also appear to the AI. They load in the Android app."}</p>
+      </div>
+    </>
+  );
+};
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   settings,
@@ -372,6 +441,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             )}
           </>
         )}
+
+        {page === "connections" && <Connections />}
 
         {page === "voice" && (
           <>

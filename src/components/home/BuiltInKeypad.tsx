@@ -75,6 +75,17 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
     e.preventDefault();
   };
 
+  // Keys act the moment they are touched; a click without a pointer comes from accessibility tools.
+  const press = (action: () => void) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      preventFocusLoss(e);
+      if (e.button === 0) action();
+    },
+    onClick: (e: React.MouseEvent) => {
+      if (e.detail === 0) action();
+    },
+  });
+
   const handleSpacePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
@@ -163,9 +174,8 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
               key={k}
               type="button"
               style={keyStyle}
-              onPointerDown={preventFocusLoss}
-              onClick={() => handleChar(k)}
-              className="rounded-lg flex items-center justify-center font-light text-[#F5F5F5]/92 hover:bg-[#FFFFFF]/10 active:bg-[#FFFFFF]/22 active:scale-95 transition-all"
+              {...press(() => handleChar(k))}
+              className="rounded-lg flex items-center justify-center font-light text-[#F5F5F5]/92 hover:bg-[#FFFFFF]/10 active:bg-[#FFFFFF]/22 "
             >
               {display}
             </button>
@@ -188,9 +198,8 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
               key={k}
               type="button"
               style={keyStyle}
-              onPointerDown={preventFocusLoss}
-              onClick={() => handleChar(k)}
-              className="rounded-lg flex items-center justify-center font-light text-[#F5F5F5]/92 hover:bg-[#FFFFFF]/10 active:bg-[#FFFFFF]/22 active:scale-95 transition-all"
+              {...press(() => handleChar(k))}
+              className="rounded-lg flex items-center justify-center font-light text-[#F5F5F5]/92 hover:bg-[#FFFFFF]/10 active:bg-[#FFFFFF]/22 "
             >
               {display}
             </button>
@@ -241,9 +250,8 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
                 key={k}
                 type="button"
                 style={keyStyle}
-                onPointerDown={preventFocusLoss}
-                onClick={() => handleChar(k)}
-                className="rounded-lg flex items-center justify-center font-light text-[#F5F5F5]/92 hover:bg-[#FFFFFF]/10 active:bg-[#FFFFFF]/22 active:scale-95 transition-all"
+                {...press(() => handleChar(k))}
+                className="rounded-lg flex items-center justify-center font-light text-[#F5F5F5]/92 hover:bg-[#FFFFFF]/10 active:bg-[#FFFFFF]/22 "
               >
                 {display}
               </button>
@@ -254,8 +262,7 @@ export const BuiltInKeypad: React.FC<BuiltInKeypadProps> = ({
         <button
           type="button"
           style={{ height: `${cfg.keyHeightPx}px` }}
-          onPointerDown={preventFocusLoss}
-          onClick={onBackspace}
+          {...press(onBackspace)}
           aria-label="Backspace"
           className="w-10 sm:w-11 rounded-lg flex items-center justify-center text-[#D4D4D4]/85 hover:bg-[#FFFFFF]/10 active:bg-[#FFFFFF]/22 active:scale-95 transition-all shrink-0"
         >

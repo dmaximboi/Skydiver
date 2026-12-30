@@ -1,3 +1,4 @@
+import { openApp } from "./smart";
 import { bridgeToken } from "./bridgeToken";
 /**
  * Thin runtime bridge connecting the web launcher UI to the native Android APK
@@ -34,6 +35,8 @@ export interface NativeLauncherBridge {
   listNotifications?: (token: string) => string;
   hasNotificationFeature?: () => boolean;
   versionCode?: () => number;
+  isPlayBuild?: () => boolean;
+  aiImage?: (token: string, provider: string, model: string, body: string, requestId: string) => void;
   installUpdate?: (token: string) => void;
   clearNotifications?: (token: string) => boolean;
   dismissNotification?: (token: string, id: string) => boolean;
@@ -80,7 +83,16 @@ export const GOOGLE_APPS_CATALOG: GoogleAppEntry[] = [
   { id: "news", label: "News", packageName: "com.google.android.apps.magazines", url: "https://news.google.com" },
 ];
 
+let appCache: { at: number; apps: NativeAppInfo[] } | null = null;
+/** Listing apps is slow on Android, and search asks on every keystroke. */
 export function getInstalledDeviceApps(): NativeAppInfo[] {
+  if (appCache && Date.now() - appCache.at < 60_000) return appCache.apps;
+  const apps = readInstalledApps();
+  if (apps.length) appCache = { at: Date.now(), apps };
+  return apps;
+}
+
+function readInstalledApps(): NativeAppInfo[] {
   try {
     const raw = window.NativeLauncher?.listInstalledApps?.();
     const parsed = raw ? JSON.parse(raw) as NativeAppInfo[] : [];
@@ -116,7 +128,7 @@ export function getDeviceGoogleApps(): GoogleAppEntry[] {
 export function launchNativeOrWeb(packageName: string, fallbackUrl: string): boolean {
   try {
     if (window.NativeLauncher?.launchPackage) {
-      const ok = window.NativeLauncher.launchPackage(packageName);
+      const ok = openApp(packageName);
       if (ok) return true;
     }
   } catch {
@@ -181,7 +193,16 @@ export function requestNativeContactsPermission(): boolean {
   try { return window.NativeLauncher?.requestContactsPermission?.() ?? false; } catch { return false; }
 }
 
-export function getNativeContacts(): Array<{ id: string; name: string; phone: string; role: string; lastContacted: string }> {
+type NativeContact = { id: string; name: string; phone: string; role: string; lastContacted: string };
+let contactCache: { at: number; contacts: NativeContact[] } | null = null;
+export function getNativeContacts(): NativeContact[] {
+  if (contactCache && Date.now() - contactCache.at < 30_000) return contactCache.contacts;
+  const contacts = readNativeContacts();
+  if (contacts.length) contactCache = { at: Date.now(), contacts };
+  return contacts;
+}
+
+function readNativeContacts(): NativeContact[] {
   try {
     const raw = window.NativeLauncher?.listContacts?.(bridgeToken);
     const parsed = raw ? JSON.parse(raw) : [];
@@ -225,7 +246,7 @@ export function getNativeBatteryLevel(): number | null {
 export function launchInstalledApp(packageName: string): boolean {
   try {
     if (!packageName.trim()) return false;
-    return window.NativeLauncher?.launchPackage?.(packageName) ?? false;
+    return openApp(packageName) ?? false;
   } catch { return false; }
 }
 

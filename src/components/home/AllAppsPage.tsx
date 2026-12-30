@@ -1,3 +1,4 @@
+import { openApp } from "../../services/smart";
 import React, { useMemo, useState } from "react";
 import { appIcon } from "../AppIcon";
 import {
@@ -184,6 +185,14 @@ export const AllAppsPage: React.FC<AllAppsPageProps> = ({
         onLaunch: () => launchApp("settings", () => onNavigate("settings")),
       },
       {
+        id: "smart",
+        name: "Smart",
+        subtitle: "Focus, briefing & folders",
+        group: "System & Tools",
+        Icon: Settings,
+        onLaunch: () => launchApp("smart", () => onNavigate("smart")),
+      },
+      {
         id: "news",
         name: "News Reader",
         subtitle: "Monochrome RSS",
@@ -230,7 +239,7 @@ export const AllAppsPage: React.FC<AllAppsPageProps> = ({
         group: "Android Apps" as const,
         Icon: appIcon(app.packageName, AppWindow),
         onLaunch: () => launchApp(`android:${app.packageName}`, () => {
-          const opened = window.NativeLauncher?.launchPackage?.(app.packageName) ?? false;
+          const opened = openApp(app.packageName);
           if (!opened) window.alert(`${app.label} could not be opened. It may have been removed or disabled.`);
         }),
       })),

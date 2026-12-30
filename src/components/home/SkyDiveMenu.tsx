@@ -25,6 +25,12 @@ export const SkyDiveMenu: React.FC<SkyDiveMenuProps> = ({
     Icon: React.ComponentType<{ className?: string }>;
   }> = [
     {
+      label: "Smart launcher",
+      subtitle: "Focus mode, daily briefing & app folders",
+      screen: "smart",
+      Icon: Grid,
+    },
+    {
       label: "Artifact Studio",
       subtitle: "Monaco editor, DOCX/PDF/XLSX/PPTX & live HTML preview",
       screen: "artifactStudio",

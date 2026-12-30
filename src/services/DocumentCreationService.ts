@@ -1,5 +1,3 @@
-import { Document, HeadingLevel, Packer, Paragraph, TextRun } from "docx";
-import { jsPDF } from "jspdf";
 import type { DocumentStructuredData } from "../types/skydive";
 
 export function parseTextToDocumentData(
@@ -65,8 +63,9 @@ export async function generateDocxBlob(
   content: string,
   structured?: DocumentStructuredData
 ): Promise<Blob> {
+  const { Document, HeadingLevel, Packer, Paragraph, TextRun } = await import("docx");
   const docData = structured || parseTextToDocumentData(title, content);
-  const children: Paragraph[] = [
+  const children: InstanceType<typeof Paragraph>[] = [
     new Paragraph({
       text: docData.title || title,
       heading: HeadingLevel.TITLE,
@@ -123,11 +122,12 @@ export async function generateDocxBlob(
   return Packer.toBlob(doc);
 }
 
-export function generatePdfBlob(
+export async function generatePdfBlob(
   title: string,
   content: string,
   structured?: DocumentStructuredData
-): Blob {
+): Promise<Blob> {
+  const { jsPDF } = await import("jspdf");
   const docData = structured || parseTextToDocumentData(title, content);
   const pdf = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
   const pageWidth = pdf.internal.pageSize.getWidth();

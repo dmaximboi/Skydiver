@@ -1,3 +1,4 @@
+import { openApp } from "../../services/smart";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { appIcon } from "../AppIcon";
 import {
@@ -88,7 +89,7 @@ export const AppDrawerScreen: React.FC<{
         group: "Android Apps" as const,
         Icon: appIcon(app.packageName, AppWindow),
         action: () => launch("android:" + app.packageName, () => {
-          const opened = window.NativeLauncher?.launchPackage?.(app.packageName) ?? false;
+          const opened = openApp(app.packageName);
           if (!opened) window.alert(app.label + " could not be opened. It may have been removed or disabled.");
         }),
       })),

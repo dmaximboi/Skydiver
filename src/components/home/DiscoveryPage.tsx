@@ -3,7 +3,6 @@ import {
   ArrowRight,
   ChevronRight,
   Code2,
-  ExternalLink,
   Loader2,
   Newspaper,
   RefreshCw,
@@ -17,9 +16,10 @@ import type {
   SkyDiveNotificationItem,
   WeatherData,
 } from "../../types/skydive";
-import { summarizeNewsOrText } from "../../services/aiService";
+import { loadNews } from "../../services/news";
+import { NEWS_CATEGORIES } from "../../services/newsCore";
+import { NewsCard } from "../common/NewsCard";
 import { BrandLogo } from "../common/BrandLogo";
-import { apiUrl } from "../../services/apiUrl";
 
 interface DiscoveryPageProps {
   isActive: boolean;
@@ -59,30 +59,19 @@ export const DiscoveryPage: React.FC<DiscoveryPageProps> = ({
   isAiBusy,
 }) => {
   const [articles, setArticles] = useState<NewsArticle[]>([]);
-  const [category, setCategory] = useState<"all" | "World" | "Tech">("all");
+  const [category, setCategory] = useState("All");
+  const [limit, setLimit] = useState(20);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
-  const [summaries, setSummaries] = useState<Record<string, string>>({});
-  const [summarizingId, setSummarizingId] = useState<string | null>(null);
 
-  const loadFeed = useCallback(async () => {
+  const loadFeed = useCallback(async (force = false) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(apiUrl("/api/news?feed=all"));
-      const data = (await res.json()) as {
-        articles?: NewsArticle[];
-        error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(data.error || "Unable to fetch discovery feed.");
-      }
-      setArticles(data.articles || []);
+      setArticles(await loadNews(force));
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load Discovery feed."
-      );
+      setError(err instanceof Error ? err.message : "Could not load the news.");
     } finally {
       setLoading(false);
       setHasLoadedOnce(true);
@@ -95,35 +84,22 @@ export const DiscoveryPage: React.FC<DiscoveryPageProps> = ({
     }
   }, [hasLoadedOnce, isActive, loading, loadFeed]);
 
-  const filtered =
-    category === "all"
-      ? articles
-      : articles.filter((a) => a.category === category);
+  const categories = ["All", ...new Set([...NEWS_CATEGORIES, ...articles.map((a) => a.category)])];
+  const filtered = category === "All" ? articles : articles.filter((a) => a.category === category);
+
+  const draftArticle = useCallback(
+    (item: NewsArticle) =>
+      onRunAiPrompt(
+        `Draft a news article in your own words about this story. Search the web for more facts first, then save the draft as a note.\n\n${item.title}\n${item.summary}`
+      ),
+    [onRunAiPrompt]
+  );
 
   const tempDisplay = weather
     ? tempUnit === "F"
       ? `${Math.round((weather.tempC * 9) / 5 + 32)}°F`
       : `${weather.tempC}°C`
     : null;
-
-  const handleSummarize = async (item: NewsArticle) => {
-    setSummarizingId(item.id);
-    try {
-      const summary = await summarizeNewsOrText({
-        title: item.title,
-        text: `${item.title}\nSource: ${item.source}\n\n${item.summary}`,
-      });
-      setSummaries((prev) => ({ ...prev, [item.id]: summary }));
-    } catch (err) {
-      setSummaries((prev) => ({
-        ...prev,
-        [item.id]:
-          err instanceof Error ? err.message : "Could not summarize story.",
-      }));
-    } finally {
-      setSummarizingId(null);
-    }
-  };
 
   return (
     <div className="flex flex-col w-full h-full bg-[#F5F5F5] text-[#171717] overflow-hidden">
@@ -147,7 +123,7 @@ export const DiscoveryPage: React.FC<DiscoveryPageProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={loadFeed}
+            onClick={() => loadFeed(true)}
             aria-label="Refresh discovery feed"
             className="w-8 h-8 rounded-full bg-[#F5F5F5] border border-[#E5E5E5] flex items-center justify-center hover:border-[#171717]"
           >
@@ -257,22 +233,26 @@ export const DiscoveryPage: React.FC<DiscoveryPageProps> = ({
               <h2 className="text-[13.5px] font-bold">Live Feed</h2>
             </div>
 
-            <div className="flex items-center gap-1 bg-[#FFFFFF] border border-[#E5E5E5] rounded-xl p-0.5">
-              {(["all", "World", "Tech"] as const).map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategory(cat)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold capitalize ${
-                    category === cat
-                      ? "bg-[#171717] text-[#FFFFFF]"
-                      : "text-[#262626]"
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
+          </div>
+
+          <div className="flex items-center gap-1 overflow-x-auto overscroll-x-contain pb-1">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setCategory(cat);
+                  setLimit(20);
+                }}
+                className={`px-3 py-1.5 rounded-full text-[11.5px] font-semibold whitespace-nowrap shrink-0 border ${
+                  category === cat
+                    ? "bg-[#171717] border-[#171717] text-[#FFFFFF]"
+                    : "bg-[#FFFFFF] border-[#E5E5E5] text-[#262626]"
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
           </div>
 
           {loading && articles.length === 0 ? (
@@ -285,69 +265,29 @@ export const DiscoveryPage: React.FC<DiscoveryPageProps> = ({
               <p className="text-[12.5px] font-semibold">{error}</p>
               <button
                 type="button"
-                onClick={loadFeed}
+                onClick={() => loadFeed(true)}
                 className="px-3.5 py-1.5 rounded-xl bg-[#171717] text-[#FFFFFF] text-[12px] font-semibold"
               >
                 Retry Feed
               </button>
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {filtered.slice(0, 14).map((item) => (
-                <article
-                  key={item.id}
-                  className="rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] p-4 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#A3A3A3]">
-                    <span className="font-semibold text-[#262626]">
-                      {item.source} · {item.category}
-                    </span>
-                    <span className="font-mono-tabular shrink-0">
-                      {item.publishedAt}
-                    </span>
-                  </div>
-
-                  <h3 className="text-[14px] font-bold text-[#171717] leading-snug">
-                    {item.title}
-                  </h3>
-
-                  <p className="text-[12px] text-[#525252] leading-relaxed">
-                    {item.summary}
-                  </p>
-
-                  {summaries[item.id] && (
-                    <div className="rounded-xl bg-[#F5F5F5] border border-[#E5E5E5] p-3 text-[11.5px] text-[#171717] whitespace-pre-wrap">
-                      {summaries[item.id]}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      disabled={summarizingId === item.id}
-                      onClick={() => handleSummarize(item)}
-                      className="px-2.5 py-1 rounded-lg bg-[#171717] text-[#FFFFFF] text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-50"
-                    >
-                      {summarizingId === item.id && (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      )}
-                      <span>Summarize</span>
-                    </button>
-
-                    {item.url && (
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-2.5 py-1 rounded-lg bg-[#F5F5F5] border border-[#E5E5E5] text-[#171717] text-[11px] font-semibold inline-flex items-center gap-1 hover:border-[#171717]"
-                      >
-                        <span>Read Source</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                  </div>
-                </article>
+            <div className="space-y-3">
+              {filtered.slice(0, limit).map((item) => (
+                <NewsCard key={item.id} item={item} onDraft={draftArticle} />
               ))}
+              {filtered.length > limit && (
+                <button
+                  type="button"
+                  onClick={() => setLimit((n) => n + 20)}
+                  className="w-full py-2.5 rounded-xl bg-[#FFFFFF] border border-[#E5E5E5] text-[12px] font-semibold"
+                >
+                  Show more stories
+                </button>
+              )}
+              {filtered.length === 0 && (
+                <p className="text-center text-[12px] text-[#A3A3A3] py-4">No stories here right now.</p>
+              )}
             </div>
           )}
         </section>

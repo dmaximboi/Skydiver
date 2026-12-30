@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import type { SpreadsheetStructuredData } from "../types/skydive";
 
 export function parseCsvToRows(csvText: string): Array<Array<string | number>> {
@@ -94,10 +93,11 @@ export function parseContentToSpreadsheetData(
   };
 }
 
-export function generateXlsxBlob(
+export async function generateXlsxBlob(
   content: string,
   structured?: SpreadsheetStructuredData
-): Blob {
+): Promise<Blob> {
+  const XLSX = await import("xlsx");
   const data = structured || parseContentToSpreadsheetData(content);
   const workbook = XLSX.utils.book_new();
   const sheets = data.sheets.length > 0 ? data.sheets : [{ name: "Sheet1", rows: [] }];

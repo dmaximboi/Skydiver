@@ -5,12 +5,12 @@ plugins {
 
 android {
     namespace = "com.launcher.mono"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.launcher.mono"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "1.0.0"
     }
@@ -33,11 +33,24 @@ android {
         create("safe") {
             dimension = "access"
             buildConfigField("boolean", "FULL_ACCESS", "false")
+            buildConfigField("boolean", "PLAY", "false")
         }
         create("full") {
             dimension = "access"
             buildConfigField("boolean", "FULL_ACCESS", "true")
+            buildConfigField("boolean", "PLAY", "false")
         }
+        // The Google Play bundle.
+        create("play") {
+            dimension = "access"
+            buildConfigField("boolean", "FULL_ACCESS", "false")
+            buildConfigField("boolean", "PLAY", "true")
+        }
+    }
+
+    sourceSets {
+        getByName("safe") { java.srcDir("src/apk/java") }
+        getByName("full") { java.srcDir("src/apk/java") }
     }
 
     signingConfigs {

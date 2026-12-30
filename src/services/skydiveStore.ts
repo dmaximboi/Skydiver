@@ -238,7 +238,6 @@ export function loadFromStorage<T>(key: keyof typeof STORAGE_KEYS, fallback: T):
     const demoIds: Partial<Record<keyof typeof STORAGE_KEYS, string[]>> = {
       notes: ["note-1", "note-2"],
       tasks: ["task-1", "task-2", "task-3"],
-      conversations: ["conv-1"],
       notifications: ["notif-1", "notif-2", "notif-3", "notif-4"],
     };
     const blocked = demoIds[key] ?? [];

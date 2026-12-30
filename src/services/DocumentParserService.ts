@@ -1,5 +1,4 @@
 import JSZip from "jszip";
-import * as XLSX from "xlsx";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { IndexedFileMetadata, SkyDiveArtifact } from "../types/skydive";
@@ -97,10 +96,11 @@ async function extractPptxText(arrayBuffer: ArrayBuffer): Promise<{
   return { text: slideTexts.join("\n\n"), slides: slideNames.length };
 }
 
-function extractXlsxText(arrayBuffer: ArrayBuffer): {
+async function extractXlsxText(arrayBuffer: ArrayBuffer): Promise<{
   text: string;
   sheets: number;
-} {
+}> {
+  const XLSX = await import("xlsx");
   const wb = XLSX.read(arrayBuffer, { type: "array" });
   const parts = wb.SheetNames.map((name) => {
     const ws = wb.Sheets[name];
@@ -169,7 +169,7 @@ export async function parseOriginalIndexedFile(
     count = res.slides;
   } else if (ext === "xlsx") {
     const buf = await originalFile.arrayBuffer();
-    const res = extractXlsxText(buf);
+    const res = await extractXlsxText(buf);
     rawText = res.text;
     count = res.sheets;
   } else if (
@@ -201,4 +201,17 @@ export async function parseOriginalIndexedFile(
     truncated,
     sourceMethod: "original-file-handle",
   };
+}
+
+/** Text of a file the user attached to a chat. */
+export async function extractFileText(file: File): Promise<string> {
+  if (file.size > 15 * 1024 * 1024) throw new Error(`${file.name} is larger than 15 MB.`);
+  const ext = file.name.split(".").pop()?.toLowerCase() || "";
+  if (ext === "pdf") return (await extractPdfText(await file.arrayBuffer())).text;
+  if (ext === "docx") return (await extractDocxText(await file.arrayBuffer())).text;
+  if (ext === "pptx") return (await extractPptxText(await file.arrayBuffer())).text;
+  if (ext === "xlsx" || ext === "xls") return (await extractXlsxText(await file.arrayBuffer())).text;
+  const text = await file.text();
+  if (text.slice(0, 2000).includes("\u0000")) throw new Error(`${file.name} is not a text file the AI can read.`);
+  return text;
 }

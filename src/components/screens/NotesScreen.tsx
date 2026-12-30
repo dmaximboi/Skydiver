@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Pin, Plus, Search, Trash2, Check, Edit3, Sparkles, CheckSquare, Mic, Square } from "lucide-react";
 import type { SkyDiveNote } from "../../types/skydive";
+import { downscaleImage, saveImage } from "../../services/blobStore";
+import { StoredImage } from "../common/StoredImage";
 import { isNativeVoice, startSpeechCapture, type SpeechRecognitionHandle } from "../../services/speechManager";
 
 interface NotesScreenProps {
@@ -30,6 +32,13 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isComposing, setIsComposing] = useState(false);
+  const [imageDraft, setImageDraft] = useState<string[]>([]);
+  const addPictures = async (files: FileList | null) => {
+    for (const file of Array.from(files ?? [])) {
+      const id = await saveImage(await downscaleImage(file));
+      setImageDraft((prev) => [...prev, id]);
+    }
+  };
 
   const [titleDraft, setTitleDraft] = useState("");
   const [contentDraft, setContentDraft] = useState("");
@@ -145,6 +154,7 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
     setTitleDraft("");
     setContentDraft("");
     setCategoryDraft("Personal");
+    setImageDraft([]);
     setIsComposing(true);
   };
 
@@ -153,16 +163,18 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
     setTitleDraft(note.title);
     setContentDraft(note.content);
     setCategoryDraft(note.category);
+    setImageDraft(note.images ?? []);
     setIsComposing(true);
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!titleDraft.trim() && !contentDraft.trim()) return;
+    if (!titleDraft.trim() && !contentDraft.trim() && !imageDraft.length) return;
     if (editingId) {
       onUpdateNote(editingId, {
         title: titleDraft.trim() || "Untitled Note",
         content: contentDraft.trim(),
+        images: imageDraft,
         category: categoryDraft.trim() || "Personal",
         updatedAt: "Just now",
       });
@@ -171,6 +183,7 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
         title: titleDraft.trim() || "Untitled Note",
         content: contentDraft.trim(),
         category: categoryDraft.trim() || "Personal",
+        images: imageDraft,
         pinned: false,
         source: "manual",
       });
@@ -242,6 +255,24 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
             rows={10}
             className="flex-1 w-full rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] p-3.5 text-[13.5px] leading-relaxed resize-none focus:outline-none focus:border-[#171717]"
           />
+          <div className="flex flex-wrap items-center gap-2">
+            {imageDraft.map((id) => (
+              <button
+                key={id}
+                type="button"
+                aria-label="Remove picture"
+                onClick={() => setImageDraft((prev) => prev.filter((x) => x !== id))}
+                className="relative"
+              >
+                <StoredImage id={id} className="w-16 h-16 rounded-xl object-cover" />
+                <span className="absolute top-0 right-0 bg-black/70 text-white text-[11px] w-5 h-5 rounded-full">×</span>
+              </button>
+            ))}
+            <label className="h-16 px-4 rounded-xl border border-dashed border-[#A3A3A3] flex items-center text-[12.5px] font-medium">
+              + Picture
+              <input type="file" accept="image/*" multiple hidden onChange={(e) => addPictures(e.target.files)} />
+            </label>
+          </div>
           <div className="flex items-center gap-2 pt-1">
             <button
               type="button"
@@ -362,6 +393,13 @@ export const NotesScreen: React.FC<NotesScreenProps> = ({
                         </button>
                       </div>
                     </div>
+                    {note.images && note.images.length > 0 && (
+                      <div className="flex gap-2 overflow-x-auto">
+                        {note.images.map((id) => (
+                          <StoredImage key={id} id={id} className="h-32 rounded-xl object-cover" />
+                        ))}
+                      </div>
+                    )}
                     <p className="text-[12.5px] text-[#262626] whitespace-pre-line leading-relaxed">
                       {note.content}
                     </p>

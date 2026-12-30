@@ -16,6 +16,7 @@ import type {
   GoogleShortcutId,
   IndexedFileMetadata,
   LauncherScreen,
+  ChatMessage,
   LiveTaskNotification,
   MusicTrack,
   NewFileDetectionEvent,
@@ -45,9 +46,15 @@ import {
   saveToStorage,
   WALLPAPER_OPTIONS,
 } from "./services/skydiveStore";
-import { sendSkyDivePrompt } from "./services/aiService";
+import { firstProviderWithKey, runAgent, type Turn } from "./services/aiService";
+import { buildLauncherSystemPrompt } from "./services/aiTools";
+import { runTool, TOOL_STATUS, type ToolContext } from "./services/agentTools";
+import { saveImage, loadImage } from "./services/blobStore";
+import { cleanReply } from "./services/text";
+import { system } from "./services/system";
+import { afterFiring, formatDue, isDue } from "./services/schedule";
+import { VoiceMode } from "./components/VoiceMode";
 import {
-  speakSkyDiveResponse,
   startSpeechCapture,
   stopSpeaking,
   type SpeechRecognitionHandle,
@@ -87,6 +94,10 @@ import {
 import { SkyDiveHomeScreen } from "./components/home/SkyDiveHomeScreen";
 import { MinimalFocusLauncher } from "./components/home/MinimalFocusLauncher";
 import { HomeSwipePager, type HomePageId } from "./components/home/HomeSwipePager";
+import { SmartScreen, BRIEFING_ID, BRIEFING_PROMPT } from "./components/screens/SmartScreen";
+import { SmartRow } from "./components/home/SmartRow";
+import { FocusGate } from "./components/FocusGate";
+import { isPaused } from "./services/smart";
 import { DiscoveryPage } from "./components/home/DiscoveryPage";
 import { AllAppsPage } from "./components/home/AllAppsPage";
 import { SkyDiveMenu } from "./components/home/SkyDiveMenu";
@@ -164,7 +175,7 @@ export default function App() {
   });
 
   useEffect(() => {
-    const timeout = window.setTimeout(() => setShowStartup(false), 2200);
+    const timeout = window.setTimeout(() => setShowStartup(false), 500);
     return () => window.clearTimeout(timeout);
   }, []);
 
@@ -176,9 +187,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const back = () => setScreen("home");
+    const back = () => {
+      setScreen("home");
+      setHomePage("home");
+      window.dispatchEvent(new Event("skydive-go-home"));
+    };
+    window.addEventListener("skydive-home", back);
     window.addEventListener("skydive-back", back);
-    return () => window.removeEventListener("skydive-back", back);
+    return () => {
+      window.removeEventListener("skydive-back", back);
+      window.removeEventListener("skydive-home", back);
+    };
   }, []);
 
   const isLandscape = viewport.width > viewport.height && viewport.width >= 520;
@@ -255,7 +274,10 @@ export default function App() {
         unread: item.unread,
       }));
       // Keep the same array when nothing changed, so the app does not re-render every 5 seconds.
-      setNotifications((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      setNotifications((prev) => {
+        const merged = [...prev.filter((n) => n.actionType === "ai"), ...next];
+        return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+      });
     };
     refreshNotifications();
     const interval = window.setInterval(refreshNotifications, 5000);
@@ -263,7 +285,7 @@ export default function App() {
   }, []);
 
   const [activeConvId, setActiveConvId] = useState<string>(
-    () => conversations[0]?.id || "conv-1"
+    () => conversations[0]?.id || `conv-${Date.now()}`
   );
 
   // Weather via location
@@ -293,14 +315,6 @@ export default function App() {
 
   // Inputs & Voice capture
   const [aiInput, setAiInput] = useState("");
-  const [isAiBusy, setIsAiBusy] = useState(false);
-  const [isAiListening, setIsAiListening] = useState(false);
-  const aiMicRef = useRef<SpeechRecognitionHandle | null>(null);
-  const voiceTranscriptRef = useRef("");
-  const autoVoiceResponseRef = useRef(false);
-  const liveVoiceActiveRef = useRef(false);
-  const startLiveVoiceRef = useRef<() => void>(() => undefined);
-  const runPromptRef = useRef<(text: string, convId?: string, voice?: boolean) => void>(() => undefined);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearchListening, setIsSearchListening] = useState(false);
@@ -401,7 +415,10 @@ export default function App() {
 
   // Live clock
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
+    const timer = setInterval(
+      () => setNow((prev) => (Math.floor(Date.now() / 60000) === Math.floor(prev.getTime() / 60000) ? prev : new Date())),
+      1000
+    );
     return () => clearInterval(timer);
   }, []);
 
@@ -493,7 +510,7 @@ export default function App() {
   }, []);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!phoneFrameRef.current || eyeState === "shake") return;
+    if (!phoneFrameRef.current || eyeState === "shake" || settings.launcherLayout !== "classic" || screen !== "home") return;
     const rect = phoneFrameRef.current.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
@@ -531,13 +548,15 @@ export default function App() {
   const executePlannedTools = useCallback(
     async (
       toolCalls: PlannedToolCall[],
-      taskId: string
+      background = false
     ): Promise<Array<{ name: string; summary: string }>> => {
+      const show = (target: LauncherScreen) => {
+        if (!background) setScreen(target);
+      };
       const executed: Array<{ name: string; summary: string }> = [];
 
       for (let i = 0; i < toolCalls.length; i++) {
-        if (cancelledTaskRef.current) break;
-        const call = toolCalls[i];
+                const call = toolCalls[i];
         const args = call.arguments || {};
         const progress = Math.round(50 + ((i + 1) / toolCalls.length) * 45);
 
@@ -626,14 +645,14 @@ export default function App() {
                 ? { ...prev, status: "Running", description: "Opening camera...", progress }
                 : null
             );
-            setScreen("camera");
+            show("camera");
             appendLog("open_camera", "CAMERA", true, "Opened SkyDive camera screen; Android may still request runtime permission");
             executed.push({ name: call.name, summary: "Opened Camera. The device permission prompt and live preview determine whether capture is available." });
           }
         } else if (call.name === "search_phone") {
           const q = String(args.query || "").trim();
           const found = searchPhone(q, searchSources, 20);
-          setAiSearch(q);
+          if (!background) setAiSearch(q);
           const counts = found.reduce<Record<string, number>>((all, r) => ({ ...all, [r.type]: (all[r.type] || 0) + 1 }), {});
           // Only counts go back into the chat, so private matches are never sent to the AI provider.
           executed.push({
@@ -645,7 +664,7 @@ export default function App() {
         } else if (call.name === "search_gallery") {
           const q = String(args.query || "");
           setGalleryQuery(q);
-          setScreen("gallery");
+          show("gallery");
           const matches = devicePhotosRef.current.filter((p) =>
             `${p.title} ${p.dateLabel}`.toLowerCase().includes(q.toLowerCase())
           );
@@ -662,13 +681,13 @@ export default function App() {
           const recipient = String(args.recipient || "");
           const body = String(args.body || "");
           setMessageDraft({ recipient, body });
-          setScreen("message");
+          show("message");
           appendLog("draft_message", "LOCAL_MESSAGE_DRAFT", true, recipient || "Draft");
           executed.push({ name: call.name, summary: "Prepared a message draft. The recipient must be verified in the composer before opening the messaging app." });
         } else if (call.name === "call_contact") {
           const contactName = String(args.contactName || "").trim();
           setCallQuery(contactName);
-          setScreen("call");
+          show("call");
           const matches = contactsAccessGranted && settings.permissions.contacts
             ? deviceContacts.filter((contact) => contact.name.toLowerCase().includes(contactName.toLowerCase()))
             : [];
@@ -705,13 +724,16 @@ export default function App() {
           const packageName = String(args.packageName || "").trim();
           const installed = getInstalledDeviceApps();
           const app = installed.find((item) => item.packageName === packageName);
-          const opened = Boolean(app && launchInstalledApp(packageName));
+          const paused = isPaused(packageName);
+          const opened = Boolean(app && !paused && launchInstalledApp(packageName));
           appendLog("open_installed_app", "PACKAGE_INTENT", opened, packageName || "missing package");
           executed.push({
             name: call.name,
             summary: opened
               ? "Opened " + app!.label + "."
-              : "Could not open that app. It is not in the installed-app list or Android refused the launch.",
+              : paused
+                ? "That app is paused by focus mode."
+                : "Could not open that app. It is not in the installed-app list or Android refused the launch.",
           });
         } else if (call.name === "open_app") {
           const target = String(args.target || "").toLowerCase();
@@ -733,7 +755,7 @@ export default function App() {
             target === "message" ||
             target === "settings"
           ) {
-            setScreen(target as LauncherScreen);
+            show(target as LauncherScreen);
             appendLog("open_app", "INTERNAL_NAVIGATION", true, target);
             executed.push({ name: call.name, summary: "Opened SkyDive " + target + "." });
           } else {
@@ -765,7 +787,7 @@ export default function App() {
           ensureFolderRegistered(created.folder);
           setActiveArtifactId(created.id);
           setStudioMode("preview");
-          setScreen("artifactStudio");
+          show("artifactStudio");
           appendLog("create_document", "ARTIFACT_STUDIO", true, created.name);
           executed.push({
             name: call.name,
@@ -789,7 +811,7 @@ export default function App() {
           ensureFolderRegistered(created.folder);
           setActiveArtifactId(created.id);
           setStudioMode("preview");
-          setScreen("artifactStudio");
+          show("artifactStudio");
           appendLog("create_spreadsheet", "ARTIFACT_STUDIO", true, created.name);
           executed.push({
             name: call.name,
@@ -814,7 +836,7 @@ export default function App() {
           ensureFolderRegistered(created.folder);
           setActiveArtifactId(created.id);
           setStudioMode("preview");
-          setScreen("artifactStudio");
+          show("artifactStudio");
           appendLog("create_presentation", "ARTIFACT_STUDIO", true, created.name);
           executed.push({
             name: call.name,
@@ -851,7 +873,7 @@ export default function App() {
           ensureFolderRegistered(targetFolder);
           setActiveArtifactId(htmlArt.id);
           setStudioMode("preview");
-          setScreen("artifactStudio");
+          show("artifactStudio");
           appendLog("create_web_project", "ARTIFACT_STUDIO", true, projectName);
           executed.push({
             name: call.name,
@@ -872,7 +894,7 @@ export default function App() {
           ensureFolderRegistered(created.folder);
           setActiveArtifactId(created.id);
           setStudioMode("editor");
-          setScreen("artifactStudio");
+          show("artifactStudio");
           appendLog("create_file", "ARTIFACT_STUDIO", true, created.name);
           executed.push({
             name: call.name,
@@ -886,7 +908,7 @@ export default function App() {
           if (match) {
             setActiveArtifactId(match.id);
             setStudioMode("editor");
-            setScreen("artifactStudio");
+            show("artifactStudio");
           }
           appendLog("read_file", "ARTIFACT_STUDIO", Boolean(match), q);
           executed.push({
@@ -925,7 +947,7 @@ export default function App() {
             );
             setActiveArtifactId(match.id);
             setStudioMode("editor");
-            setScreen("artifactStudio");
+            show("artifactStudio");
           }
           appendLog("edit_file", "ARTIFACT_STUDIO", Boolean(match), changeSummary);
           executed.push({
@@ -933,7 +955,7 @@ export default function App() {
             summary: match ? `Updated ${match.name}: ${changeSummary}` : `Target "${q}" not found`,
           });
         } else if (call.name === "list_files") {
-          setScreen("artifactStudio");
+          show("artifactStudio");
           appendLog("list_files", "ARTIFACT_STUDIO", true, String(args.folder || "All"));
           executed.push({ name: call.name, summary: "Opened Artifact Studio Explorer" });
         } else if (call.name === "rename_file") {
@@ -970,7 +992,7 @@ export default function App() {
           );
           if (match) setActiveArtifactId(match.id);
           setStudioMode("preview");
-          setScreen("artifactStudio");
+          show("artifactStudio");
           appendLog("preview_file", "ARTIFACT_STUDIO", true, q);
           executed.push({ name: call.name, summary: `Previewing ${match?.name || q}` });
         } else if (call.name === "open_in_editor") {
@@ -980,7 +1002,7 @@ export default function App() {
           );
           if (match) setActiveArtifactId(match.id);
           setStudioMode("editor");
-          setScreen("artifactStudio");
+          show("artifactStudio");
           appendLog("open_in_editor", "ARTIFACT_STUDIO", true, q);
           executed.push({ name: call.name, summary: `Opened ${match?.name || q} in Monaco` });
         } else if (call.name === "export_file") {
@@ -1013,7 +1035,7 @@ export default function App() {
           setPhoneIntelTab("explorer");
           setPhoneIntelQuery(String(args.query || ""));
           setPhoneIntelCategory(String(args.category || "all").toLowerCase());
-          setScreen("phoneIntelligence");
+          show("phoneIntelligence");
           appendLog("search_files", "SAF_METADATA_INDEX", true, String(args.query || "all"));
           executed.push({ name: call.name, summary: "Opened File Explorer" });
         } else if (call.name === "summarize_file") {
@@ -1029,7 +1051,7 @@ export default function App() {
               question: typeof args.question === "string" ? args.question : undefined,
             });
           }
-          setScreen("phoneIntelligence");
+          show("phoneIntelligence");
           appendLog("summarize_file", "SAF_READ_ON_DEMAND", Boolean(match), q);
           executed.push({
             name: call.name,
@@ -1037,18 +1059,18 @@ export default function App() {
           });
         } else if (call.name === "get_storage_overview") {
           setPhoneIntelTab("storage");
-          setScreen("phoneIntelligence");
+          show("phoneIntelligence");
           appendLog("get_storage_overview", "STORAGE_STATS", true, "Opened storage view");
           executed.push({ name: call.name, summary: "Opened Storage & Memory Overview" });
         } else if (call.name === "list_new_files") {
           setPhoneIntelTab("awareness");
-          setScreen("phoneIntelligence");
+          show("phoneIntelligence");
           appendLog("list_new_files", "FILE_MONITOR", true, "Opened awareness monitor");
           executed.push({ name: call.name, summary: "Opened File Awareness Monitor" });
         } else if (call.name === "read_news") {
           setPhoneIntelTab("news");
           setPhoneIntelQuery(String(args.category || ""));
-          setScreen("phoneIntelligence");
+          show("phoneIntelligence");
           appendLog("read_news", "INTERNET_RSS", true, String(args.category || "all"));
           executed.push({ name: call.name, summary: "Opened News Reader" });
         } else if (call.name === "switch_theme_layout") {
@@ -1056,7 +1078,7 @@ export default function App() {
           const nextLayout: LauncherLayoutId =
             layoutRaw === "classic" ? "classic" : "minimal";
           setSettings((prev) => ({ ...prev, launcherLayout: nextLayout }));
-          setScreen("home");
+          show("home");
           setHomePage("home");
           appendLog("switch_theme_layout", "LAUNCHER_THEME", true, nextLayout);
           executed.push({
@@ -1177,7 +1199,7 @@ export default function App() {
             if (target === "settings" && typeof args.settingsTab === "string") {
               setSettingsInitialTab(args.settingsTab);
             }
-            setScreen(target);
+            show(target);
             appendLog("navigate_screen", "LAUNCHER_NAV", true, target);
             executed.push({ name: call.name, summary: `Opened ${target}` });
           }
@@ -1211,7 +1233,6 @@ export default function App() {
         await new Promise((r) => setTimeout(r, 260));
       }
 
-      void taskId;
       return executed;
     },
     [
@@ -1225,246 +1246,351 @@ export default function App() {
     ]
   );
 
-  const handleRunPrompt = useCallback(
-    async (rawText: string, targetConvId?: string, voiceResponse = false) => {
-      const text = rawText.trim();
-      if (!text || isAiBusy) return;
+  // Live copies, so replies that finish later see current data.
+  const live = useRef({ notes, tasks, artifacts, conversations, activeConvId, screen });
+  live.current = { notes, tasks, artifacts, conversations, activeConvId, screen };
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
+  const artifactsRef = useRef(artifacts);
+  artifactsRef.current = artifacts;
+  const toolsRef = useRef(executePlannedTools);
+  toolsRef.current = executePlannedTools;
 
-      const convId = targetConvId || activeConvId;
-      const startTime = formatShortTime();
-      const taskId = `live-${Date.now()}`;
-      cancelledTaskRef.current = false;
+  // Several chats can be answered at once.
+  const running = useRef(new Map<string, { cancelled: boolean }>());
+  const [pending, setPending] = useState<Record<string, string>>({});
+  const isAiBusy = Object.keys(pending).length > 0;
+  const setStatus = (convId: string, status: string | null) =>
+    setPending((prev) => {
+      const next = { ...prev };
+      if (status === null) delete next[convId];
+      else next[convId] = status;
+      return next;
+    });
 
-      setIsAiBusy(true);
-      setEyeState("thinking");
-      setLiveTask({
-        id: taskId,
-        title: "Assistant",
-        description: "Processing your request...",
-        status: "Request received",
-        progress: 15,
-        startTime,
-        steps: [text],
+  const [photoRequest, setPhotoRequest] = useState<((url: string | null) => void) | null>(null);
+  const takePhoto = () =>
+    new Promise<string | null>((resolve) => {
+      setSettings((prev) => ({ ...prev, permissions: { ...prev.permissions, camera: true } }));
+      setPhotoRequest(() => (url: string | null) => {
+        setPhotoRequest(null);
+        resolve(url);
       });
+    });
 
-      const userMsgId = `u-${Date.now()}`;
+  const handleRunPrompt = async (
+    rawText: string,
+    targetConvId?: string,
+    options: {
+      images?: string[];
+      files?: Array<{ name: string; text: string }>;
+      voice?: boolean;
+      background?: boolean;
+      title?: string;
+    } = {}
+  ): Promise<string> => {
+    const text = rawText.trim();
+    if (!text && !options.images?.length && !options.files?.length) return "";
+
+    let convId = targetConvId || live.current.activeConvId;
+    // A busy chat does not block a new question; it goes to its own chat.
+    if (running.current.has(convId)) {
+      convId = `conv-${Date.now()}`;
+      if (!targetConvId) setActiveConvId(convId);
+    }
+    const signal = { cancelled: false };
+    running.current.set(convId, signal);
+    setStatus(convId, "");
+    setEyeState("thinking");
+
+    const previous = live.current.conversations.find((c) => c.id === convId)?.messages ?? [];
+    const userMessage: ChatMessage = {
+      id: `u-${Date.now()}`,
+      role: "user",
+      content: text,
+      timestamp: formatShortTime(),
+      files: options.files?.length ? options.files : undefined,
+    };
+    const title = options.title || text.slice(0, 34) || options.files?.[0]?.name || "Picture";
+    const append = (message: ChatMessage) =>
       setConversations((prev) => {
-        const exists = prev.some((c) => c.id === convId);
-        const userMessage = {
-          id: userMsgId,
-          role: "user" as const,
-          content: text,
-          timestamp: startTime,
+        const found = prev.find((c) => c.id === convId);
+        const conv = found ?? { id: convId, title, provider: settings.aiProvider, updatedAt: "Just now", messages: [] };
+        const updated = {
+          ...conv,
+          title: conv.messages.length ? conv.title : title,
+          updatedAt: "Just now",
+          messages: [...conv.messages, message],
         };
-        if (!exists) {
-          return [
-            {
-              id: convId,
-              title: text.slice(0, 34),
-              provider: settings.aiProvider,
-              updatedAt: "Just now",
-              messages: [userMessage],
-            },
-            ...prev,
-          ];
-        }
-        return prev.map((c) =>
-          c.id === convId
-            ? {
-                ...c,
-                title: c.messages.length === 0 ? text.slice(0, 34) : c.title,
-                updatedAt: "Just now",
-                messages: [...c.messages, userMessage],
-              }
-            : c
-        );
+        return found ? prev.map((c) => (c.id === convId ? updated : c)) : [updated, ...prev];
       });
+    // Shown before anything slow happens.
+    append(userMessage);
 
-      try {
-        setLiveTask((prev) =>
-          prev
-            ? {
-                ...prev,
-                status: "Planning",
-                description: "Interpreting intent and selecting tools...",
-                progress: 35,
-              }
-            : null
+    const watching = () =>
+      !document.hidden && live.current.screen === "conversations" && live.current.activeConvId === convId;
+    const executed: Array<{ name: string; summary: string }> = [];
+    const shownImages: string[] = [];
+    let reply = "";
+    let failed = false;
+
+    try {
+      if (options.images?.length) {
+        const ids = await Promise.all(options.images.map(saveImage));
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === convId
+              ? { ...c, messages: c.messages.map((m) => (m.id === userMessage.id ? { ...m, images: ids } : m)) }
+              : c
+          )
         );
+      }
 
-        const activeConv = conversations.find((c) => c.id === convId);
-        const history = (activeConv?.messages ?? []).map((m) => ({
-          role: m.role,
-          content: m.content,
-        }));
+      const withFiles = (m: ChatMessage) =>
+        [m.content, ...(m.files ?? []).map((f) => `\n[Attached file: ${f.name}]\n${f.text.slice(0, 20000)}`)].join("");
+      const history: Turn[] = previous.filter((m) => !m.error).map((m) => ({ role: m.role, content: withFiles(m) || "(picture)" }));
+      // A follow-up question can still see the last pictures sent.
+      const lastImages = options.images?.length
+        ? options.images
+        : (await Promise.all(([...previous].reverse().find((m) => m.role === "user" && m.images?.length)?.images ?? []).map(loadImage))).filter(Boolean);
+      const turns: Turn[] = [...history, { role: "user", content: withFiles(userMessage), images: lastImages }];
 
-        const notifSummary = notifications
-          .slice(0, 3)
-          .map((n) => `${n.app}: ${n.body}`)
-          .join("; ");
+      const seenUrls = new Set<string>(text.match(/https?:\/\/[^\s)]+/g) ?? []);
+      const isBackground = () => Boolean(options.background) && !watching();
+      const ctx: ToolContext = {
+        notes: notesRef,
+        tasks: tasksRef,
+        artifacts: artifactsRef,
+        setNotes,
+        setTasks,
+        setArtifacts,
+        saveFile: (file, previousFile) => {
+          setArtifacts((prev) => [file, ...prev.filter((a) => a.id !== file.id)]);
+          ensureFolderRegistered(file.folder);
+          if (previousFile) {
+            setArtifactHistory((prev) => [
+              {
+                id: `snap-${Date.now()}-${file.id}`,
+                artifactId: file.id,
+                timestamp: formatShortTime(),
+                summary: "AI update",
+                previousName: previousFile.name,
+                previousContent: previousFile.content,
+                previousStructuredData: previousFile.structuredData,
+              },
+              ...prev,
+            ]);
+          }
+        },
+        seenUrls,
+        shownImages,
+        takePhoto,
+        provider: firstProviderWithKey(settings.aiProvider),
+        background: isBackground,
+        openStudio: (artifactId) => {
+          setActiveArtifactId(artifactId);
+          setStudioMode("preview");
+        },
+      };
 
-        const artifactSummary = artifacts
-          .slice(0, 12)
-          .map((a) => `${a.name} (${a.folder})`)
-          .join(", ");
-
-        const indexedFilesSummary = indexedFiles
-          .slice(0, 14)
-          .map((f) => `${f.name} [${f.sourceFolder}]`)
-          .join(", ");
-
-        const notesSummary = notes
-          .slice(0, 6)
-          .map((n) => n.title)
-          .join(", ");
-
-        const tasksSummary = tasks
-          .filter((t) => !t.completed)
-          .slice(0, 6)
-          .map((t) => `${t.title} (${t.dueLabel})`)
-          .join(", ");
-
-        const result = await sendSkyDivePrompt({
-          message: text,
-          provider: settings.aiProvider,
-          model: settings.aiModel,
-          history,
+      const unfinished = live.current.tasks.filter((t) => !t.completed);
+      const result = await runAgent({
+        provider: firstProviderWithKey(settings.aiProvider),
+        model: settings.aiModel,
+        signal,
+        turns,
+        system: buildLauncherSystemPrompt({
           context: {
             userName: settings.userName,
             customInstructions: settings.customInstructions,
-            pendingTasksCount: tasks.filter((t) => !t.completed).length,
-            notesCount: notes.length,
-            notificationsSummary: notifSummary,
-            artifactSummary,
-            indexedFilesSummary,
+            pendingTasksCount: unfinished.length,
+            notesCount: live.current.notes.length,
+            notificationsSummary: notifications.filter((n) => n.actionType !== "ai").slice(0, 3).map((n) => `${n.app}: ${n.body}`).join("; "),
+            artifactSummary: live.current.artifacts.slice(0, 40).map((a) => `${a.folder}/${a.name}`).join(", "),
+            indexedFilesSummary: indexedFiles.slice(0, 14).map((f) => `${f.name} [${f.sourceFolder}]`).join(", "),
             quickNoteText,
-            notesSummary,
-            tasksSummary,
+            notesSummary: live.current.notes.slice(0, 12).map((n) => n.title).join(", "),
+            tasksSummary: unfinished.slice(0, 8).map((t) => `${t.title} (${t.dueLabel})`).join(", "),
             activeTheme: settings.launcherLayout ?? "minimal",
             activeWallpaper: settings.wallpaperId,
           },
-        });
-
-        if (cancelledTaskRef.current) return;
-
-        let executedSummaries: Array<{ name: string; summary: string }> = [];
-        if (result.toolCalls && result.toolCalls.length > 0) {
-          setEyeState("executing");
-          executedSummaries = await executePlannedTools(result.toolCalls, taskId);
-        }
-
-        if (cancelledTaskRef.current) return;
-
-        const replyText = result.reply || "Done.";
-        const completionTime = formatShortTime();
-
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.id === convId
-              ? {
-                  ...c,
-                  updatedAt: "Just now",
-                  messages: [
-                    ...c.messages,
-                    {
-                      id: `a-${Date.now()}`,
-                      role: "assistant",
-                      content: replyText,
-                      timestamp: completionTime,
-                      toolsExecuted: executedSummaries,
-                    },
-                  ],
-                }
-              : c
-          )
-        );
-
-        setLiveTask((prev) =>
-          prev && prev.status !== "Waiting for permission"
-            ? {
-                ...prev,
-                status: "Completed",
-                description:
-                  executedSummaries.length > 0
-                    ? executedSummaries.map((e) => e.summary).join(" · ")
-                    : replyText,
-                progress: 100,
-                completionTime,
-              }
-            : prev
-        );
-
-        setEyeState("completed");
-        setTimeout(() => {
-          setEyeState((curr) => (curr === "completed" ? "idle" : curr));
-        }, 1100);
-
-        speakSkyDiveResponse(replyText, {
-          enabled: settings.voiceEnabled || voiceResponse,
-          rate: settings.voiceRate,
-          volume: settings.voiceVolume,
-        }, () => {
-          if (voiceResponse && liveVoiceActiveRef.current) {
-            startLiveVoiceRef.current();
+        }),
+        execute: async (call) => {
+          setStatus(convId, TOOL_STATUS[call.name] ?? "Working on it");
+          const own = await runTool(call, ctx);
+          if (own) {
+            executed.push({ name: call.name, summary: own.output.split("\n")[0].slice(0, 120) });
+            // Search results are material for the answer, not something to list under it.
+            if (/^(web_search|read_web_page|get_news|find_images|list_|read_)/.test(call.name)) executed.pop();
+            return own;
           }
-        });
-      } catch (err) {
-        const errorMsg =
-          err instanceof Error ? err.message : "Failed to complete request.";
-        setLiveTask((prev) =>
-          prev
-            ? {
-                ...prev,
-                status: "Failed",
-                error: errorMsg,
-                progress: 100,
-              }
-            : null
-        );
-        setEyeState("idle");
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.id === convId
-              ? {
-                  ...c,
-                  messages: [
-                    ...c.messages,
-                    {
-                      id: `err-${Date.now()}`,
-                      role: "assistant",
-                      content: errorMsg,
-                      timestamp: formatShortTime(),
-                    },
-                  ],
-                }
-              : c
-          )
-        );
-      } finally {
-        setIsAiBusy(false);
+          const done = await toolsRef.current([call], isBackground());
+          executed.push(...done);
+          return { output: done.map((d) => d.summary).join("\n") || "Done." };
+        },
+      });
+      if (signal.cancelled) return "";
+      reply = cleanReply(result.reply) || (executed.length ? executed.map((e) => e.summary).join(". ") : "Done.");
+      if (!options.background && !options.voice && executed.some((e) => e.name === "write_files")) setScreen("artifactStudio");
+    } catch (err) {
+      failed = true;
+      reply = err instanceof Error ? err.message : "Failed to complete request.";
+    } finally {
+      running.current.delete(convId);
+      setStatus(convId, null);
+      setEyeState("idle");
+    }
+
+    append({
+      id: `a-${Date.now()}`,
+      role: "assistant",
+      content: reply,
+      timestamp: formatShortTime(),
+      error: failed || undefined,
+      images: shownImages.length ? shownImages : undefined,
+      toolsExecuted: executed.length ? executed : undefined,
+    });
+
+    if (!options.voice && !watching()) {
+      system.notify(failed ? "SkyDive could not finish" : `SkyDive: ${title}`, reply, convId);
+      setNotifications((prev) => [
+        {
+          id: `ai-${Date.now()}`,
+          app: "SkyDive AI",
+          title,
+          body: reply.slice(0, 140),
+          time: formatShortTime(),
+          unread: true,
+          actionType: "ai" as const,
+          conversationId: convId,
+        },
+        ...prev,
+      ].slice(0, 30));
+    }
+    return reply;
+  };
+  const runRef = useRef(handleRunPrompt);
+  runRef.current = handleRunPrompt;
+
+  const weatherRef = useRef(weather);
+  weatherRef.current = weather;
+  const withWeather = (prompt: string) => {
+    const w = weatherRef.current;
+    return w ? `${prompt}\nWeather now in ${w.locationLabel}: ${w.tempC}°C, ${w.condition}.` : prompt;
+  };
+
+  const setBriefing = (time: string | null) => {
+    setTasks((prev) => {
+      const rest = prev.filter((t) => t.id !== BRIEFING_ID);
+      if (!time) {
+        system.cancelAlarm(BRIEFING_ID);
+        return rest;
       }
-    },
-    [
-      activeConvId,
-      artifacts,
-      conversations,
-      executePlannedTools,
-      indexedFiles,
-      isAiBusy,
-      notes,
-      notifications,
-      quickNoteText,
-      settings.aiModel,
-      settings.aiProvider,
-      settings.launcherLayout,
-      settings.userName,
-      settings.voiceEnabled,
-      settings.voiceRate,
-      settings.voiceVolume,
-      settings.wallpaperId,
-      tasks,
-    ]
-  );
+      const [hours, minutes] = time.split(":").map(Number);
+      const due = new Date();
+      due.setHours(hours, minutes, 0, 0);
+      if (due.getTime() <= Date.now()) due.setDate(due.getDate() + 1);
+      system.requestNotifications();
+      return [
+        {
+          id: BRIEFING_ID,
+          title: "Daily briefing",
+          description: "Tasks, calendar, weather and news",
+          completed: false,
+          dueAt: due.getTime(),
+          dueLabel: formatDue(due.getTime(), "daily"),
+          repeat: "daily" as const,
+          action: BRIEFING_PROMPT,
+          source: "manual" as const,
+          createdAt: new Date().toISOString(),
+        },
+        ...rest,
+      ];
+    });
+  };
+
+  const openConversation = (id: string) => {
+    if (!id) return;
+    setActiveConvId(id);
+    setScreen("conversations");
+    setNotifications((prev) => prev.filter((n) => n.conversationId !== id));
+  };
+  const openNotification = (item: SkyDiveNotificationItem): boolean => {
+    if (item.actionType === "ai" && item.conversationId) {
+      openConversation(item.conversationId);
+      return true;
+    }
+    return false;
+  };
+
+  // Things shared from other apps, and taps on SkyDive's own notifications.
+  const [shared, setShared] = useState<ReturnType<typeof system.takeShared>>(null);
+  useEffect(() => {
+    const check = () => {
+      openConversation(system.takeOpenConversation());
+      const incoming = system.takeShared();
+      if (incoming) {
+        setShared(incoming);
+        setActiveConvId(`conv-${Date.now()}`);
+        setScreen("conversations");
+      }
+    };
+    check();
+    window.addEventListener("skydive-intent", check);
+    return () => window.removeEventListener("skydive-intent", check);
+  }, []);
+
+  // Scheduled tasks: the Android alarm alerts even when the app is closed; the work runs here.
+  useEffect(() => {
+    const tick = () => {
+      const due = tasksRef.current.filter((t) => isDue(t));
+      if (!due.length) return;
+      const ids = new Set(due.map((t) => t.id));
+      tasksRef.current = tasksRef.current.map((t) => (ids.has(t.id) ? afterFiring(t) : t));
+      setTasks(tasksRef.current);
+      for (const task of due) {
+        if (task.action) {
+          void runRef.current(task.id === BRIEFING_ID ? withWeather(task.action) : task.action, `conv-task-${task.id}-${Date.now()}`, { background: true, title: task.title });
+        } else if (!system.available()) {
+          setNotifications((prev) => [
+            { id: `due-${task.id}-${Date.now()}`, app: "Tasks", title: task.title, body: "Due now", time: formatShortTime(), unread: true, actionType: "task" },
+            ...prev,
+          ]);
+        }
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 15000);
+    window.addEventListener("skydive-alarm", tick);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("skydive-alarm", tick);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+
+  const alarms = useRef(new Map<string, number>());
+  useEffect(() => {
+    const wanted = new Map(tasks.filter((t) => !t.completed && t.dueAt && t.dueAt > Date.now()).map((t) => [t.id, t]));
+    for (const id of alarms.current.keys()) {
+      if (!wanted.has(id)) {
+        system.cancelAlarm(id);
+        alarms.current.delete(id);
+      }
+    }
+    // Tasks finished or deleted before a restart still need their alarm cleared.
+    for (const t of tasks) if (t.completed) system.cancelAlarm(t.id);
+    for (const [id, t] of wanted) {
+      if (alarms.current.get(id) === t.dueAt) continue;
+      system.setAlarm(id, t.dueAt!, t.title, t.action ? "SkyDive is on it. Tap to see." : t.description || formatDue(t.dueAt!));
+      alarms.current.set(id, t.dueAt!);
+    }
+  }, [tasks]);
+
+  const [voiceOpen, setVoiceOpen] = useState(false);
 
   // Studio + Intelligence handlers
   const handleCreateFolder = (folderPath: string) => {
@@ -1646,72 +1772,26 @@ export default function App() {
     registerIncomingFiles(res.files);
   };
 
-  const handleHomeAiSubmit = () => {
-    const prompt = aiInput.trim();
-    if (!prompt) return;
-    setAiInput("");
-    handleRunPrompt(prompt);
+  /** Asked from the home screen: stay put and notify when the answer is ready. */
+  const askInBackground = (text: string) => {
+    const id = `conv-${Date.now()}`;
+    setActiveConvId(id);
+    if (!system.canNotify()) system.requestNotifications();
+    void runRef.current(text, id, { background: true });
   };
 
-  const beginLiveVoiceTurn = useCallback(() => {
-    voiceTranscriptRef.current = "";
-    autoVoiceResponseRef.current = true;
-    setIsAiListening(true);
-    setEyeState("listening");
-    aiMicRef.current = startSpeechCapture({
-      onTranscript: (text) => {
-        voiceTranscriptRef.current = text;
-        setAiInput(text);
-      },
-      onError: (msg) => {
-        autoVoiceResponseRef.current = false;
-        liveVoiceActiveRef.current = false;
-        setLiveTask({
-          id: `mic-${Date.now()}`,
-          title: "Voice Input",
-          description: msg,
-          status: "Failed",
-          error: msg,
-          progress: 100,
-          startTime: formatShortTime(),
-          steps: [],
-        });
-      },
-      onEnd: () => {
-        setIsAiListening(false);
-        setEyeState((curr) => (curr === "listening" ? "idle" : curr));
-        const transcript = voiceTranscriptRef.current.trim();
-        const shouldSend = autoVoiceResponseRef.current;
-        autoVoiceResponseRef.current = false;
-        if (shouldSend && transcript) {
-          setAiInput("");
-          runPromptRef.current(transcript, undefined, true);
-        } else {
-          liveVoiceActiveRef.current = false;
-        }
-      },
-    });
-  }, []);
-
-  runPromptRef.current = handleRunPrompt;
-  startLiveVoiceRef.current = beginLiveVoiceTurn;
+  const handleHomeAiSubmit = (value?: string) => {
+    const prompt = (typeof value === "string" ? value : aiInput).trim();
+    if (!prompt) return;
+    setAiInput("");
+    if (!system.canNotify()) system.requestNotifications();
+    void handleRunPrompt(prompt, undefined, { background: true });
+  };
 
   const toggleAiMic = () => {
-    if (liveVoiceActiveRef.current) {
-      liveVoiceActiveRef.current = false;
-      autoVoiceResponseRef.current = false;
-      aiMicRef.current?.stop();
-      stopSpeaking();
-      setIsAiListening(false);
-      setEyeState("idle");
-      return;
-    }
-    // Tapping the mic is the consent; Android still shows its own permission dialog.
-    if (!settings.permissions.microphone) {
-      setSettings((prev) => ({ ...prev, permissions: { ...prev.permissions, microphone: true } }));
-    }
-    liveVoiceActiveRef.current = true;
-    beginLiveVoiceTurn();
+    stopSpeaking();
+    setSettings((prev) => ({ ...prev, permissions: { ...prev.permissions, microphone: true } }));
+    setVoiceOpen(true);
   };
 
   const toggleSearchMic = () => {
@@ -1809,7 +1889,7 @@ export default function App() {
       ref={phoneFrameRef}
       onPointerMove={handlePointerMove}
       onPointerLeave={() => setCursorGaze({ x: 0, y: 0 })}
-      className={`relative w-full h-[100dvh] overflow-hidden flex flex-col ${
+      className={`relative w-full h-[100dvh] overflow-hidden flex flex-col ${window.NativeLauncher ? "skydive-lite" : ""} ${
         isMinimalHomeActive ? "bg-[#0A0A0A]" : "bg-[#F5F5F5]"
       }`}
     >
@@ -1856,30 +1936,7 @@ export default function App() {
         className="relative flex-1 min-h-0 overflow-hidden"
       >
         {screen === "home" && launcherLayout === "minimal" && (
-          homePage === "discovery" ? (
-            <DiscoveryPage
-              isActive={true}
-              userName={settings.userName}
-              weather={weather}
-              tempUnit={settings.tempUnit}
-              pendingTasksCount={pendingTasksCount}
-              notifications={notifications}
-              artifacts={artifacts}
-              onGoHome={() => setHomePage("home")}
-              onNavigate={handleNavigate}
-              onOpenArtifact={(artifactId) => {
-                setActiveArtifactId(artifactId);
-                setStudioMode("editor");
-                setScreen("artifactStudio");
-              }}
-              onRunAiPrompt={(prompt) => {
-                setScreen("conversations");
-                handleRunPrompt(prompt);
-              }}
-              onOpenWeatherModal={() => setWeatherModalOpen(true)}
-              isAiBusy={isAiBusy}
-            />
-          ) : homePage === "apps" ? (
+          homePage === "apps" ? (
             <AllAppsPage
               onGoHome={() => setHomePage("home")}
               onNavigate={handleNavigate}
@@ -1899,6 +1956,34 @@ export default function App() {
             />
           ) : (
             <MinimalFocusLauncher
+              discovery={
+                <DiscoveryPage
+              isActive={true}
+              userName={settings.userName}
+              weather={weather}
+              tempUnit={settings.tempUnit}
+              pendingTasksCount={pendingTasksCount}
+              notifications={notifications}
+              artifacts={artifacts}
+              onGoHome={() => window.dispatchEvent(new Event("skydive-go-home"))}
+              onNavigate={handleNavigate}
+              onOpenArtifact={(artifactId) => {
+                setActiveArtifactId(artifactId);
+                setStudioMode("editor");
+                setScreen("artifactStudio");
+              }}
+              onRunAiPrompt={(prompt) => {
+                const id = `conv-${Date.now()}`;
+                setActiveConvId(id);
+                setScreen("conversations");
+                void handleRunPrompt(prompt, id);
+              }}
+              onOpenWeatherModal={() => setWeatherModalOpen(true)}
+              isAiBusy={isAiBusy}
+            />
+              }
+              onAskInBackground={askInBackground}
+              smartRow={<SmartRow onOpenSmart={() => setScreen("smart")} />}
               searchSources={searchSources}
               now={now}
               settings={settings}
@@ -1914,6 +1999,7 @@ export default function App() {
                 setNotifications([]);
               }}
               onSelectNotification={(item) => {
+                if (openNotification(item)) return;
                 if (item.actionType === "new-file") {
                   setPhoneIntelTab("awareness");
                   setScreen("phoneIntelligence");
@@ -1925,11 +2011,9 @@ export default function App() {
                 });
                 setScreen("message");
               }}
-              aiInput={aiInput}
-              onAiInputChange={setAiInput}
               onAiSubmit={handleHomeAiSubmit}
               onToggleAiMic={toggleAiMic}
-              isAiListening={isAiListening}
+              isAiListening={voiceOpen}
               isAiBusy={isAiBusy}
               latestReply={latestAssistantReply}
               liveTask={liveTask}
@@ -1968,7 +2052,6 @@ export default function App() {
               onOpenGoogleShortcut={(id) => setGoogleSheet(id)}
               onOpenMenu={() => setMenuOpen(true)}
               onOpenAllApps={() => setHomePage("apps")}
-              onOpenDiscovery={() => setHomePage("discovery")}
               onToggleClockFormat={() =>
                 setSettings((prev) => ({
                   ...prev,
@@ -2031,7 +2114,7 @@ export default function App() {
                 onAiInputChange={setAiInput}
                 onAiSubmit={handleHomeAiSubmit}
                 onToggleAiMic={toggleAiMic}
-                isAiListening={isAiListening}
+                isAiListening={voiceOpen}
                 isAiBusy={isAiBusy}
                 searchQuery={searchQuery}
                 onSearchQueryChange={setSearchQuery}
@@ -2043,6 +2126,7 @@ export default function App() {
                   setNotifications((prev) => prev.filter((n) => n.id !== id))
                 }
                 onSelectNotification={(item) => {
+                  if (openNotification(item)) return;
                   if (item.actionType === "new-file") {
                     setPhoneIntelTab("awareness");
                     setScreen("phoneIntelligence");
@@ -2057,8 +2141,7 @@ export default function App() {
                 liveTask={liveTask}
                 onDismissLiveTask={() => setLiveTask(null)}
                 onCancelLiveTask={() => {
-                  cancelledTaskRef.current = true;
-                  setIsAiBusy(false);
+                  running.current.forEach((signal) => (signal.cancelled = true));
                   setEyeState("idle");
                   setLiveTask((prev) =>
                     prev ? { ...prev, status: "Cancelled", progress: 100 } : null
@@ -2206,8 +2289,40 @@ export default function App() {
             onSwitchProvider={(p: AIProviderId) =>
               setSettings((prev) => ({ ...prev, aiProvider: p }))
             }
-            onSendMessage={(convId, text) => handleRunPrompt(text, convId)}
-            isBusy={isAiBusy}
+            onSendMessage={(convId, text, images, files) => void handleRunPrompt(text, convId, { images, files })}
+            onStop={(convId) => {
+              const signal = running.current.get(convId);
+              if (signal) signal.cancelled = true;
+              running.current.delete(convId);
+              setStatus(convId, null);
+            }}
+            pending={pending}
+            shared={shared}
+            onSharedUsed={() => setShared(null)}
+            onReported={(convId, messageId) =>
+              setConversations((prev) =>
+                prev.map((c) =>
+                  c.id === convId
+                    ? { ...c, messages: c.messages.map((m) => (m.id === messageId ? { ...m, reported: true, content: "", images: undefined, toolsExecuted: undefined } : m)) }
+                    : c
+                )
+              )
+            }
+            onBack={() => setScreen("home")}
+          />
+        )}
+
+        {screen === "smart" && (
+          <SmartScreen
+            tasks={tasks}
+            provider={firstProviderWithKey(settings.aiProvider)}
+            onSetBriefing={setBriefing}
+            onBriefNow={() => {
+              const id = `conv-${Date.now()}`;
+              setActiveConvId(id);
+              setScreen("conversations");
+              void handleRunPrompt(withWeather(BRIEFING_PROMPT), id, { title: "Daily briefing" });
+            }}
             onBack={() => setScreen("home")}
           />
         )}
@@ -2405,6 +2520,30 @@ export default function App() {
           </React.Suspense>
         )}
 
+        {photoRequest && (
+          <div className="absolute inset-0 z-[80]">
+            <CameraScreen
+              permitted={true}
+              onGrant={() => undefined}
+              onBack={() => photoRequest(null)}
+              onCapture={(url) => photoRequest(url)}
+            />
+          </div>
+        )}
+
+        {voiceOpen && (
+          <VoiceMode
+            rate={settings.voiceRate}
+            volume={settings.voiceVolume}
+            ask={(text) => handleRunPrompt(text, undefined, { voice: true })}
+            onOpenChat={() => {
+              setVoiceOpen(false);
+              setScreen("conversations");
+            }}
+            onClose={() => setVoiceOpen(false)}
+          />
+        )}
+
         {/* Overlays */}
         <SkyDiveMenu
           open={menuOpen}
@@ -2560,6 +2699,7 @@ export default function App() {
         </div>
       )}
       <UpdateButton variant="banner" />
+      <FocusGate />
       <Onboarding name={settings.userName} onDone={(userName) => setSettings((prev) => ({ ...prev, userName }))} />
       {showStartup && (
         <div className="fixed inset-0 z-[100] bg-[#090909] text-white flex flex-col items-center justify-center px-6 py-10 animate-in fade-in duration-300">

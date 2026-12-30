@@ -1,4 +1,4 @@
--keepclassmembers class com.launcher.mono.MainActivity$NativeBridge {
+-keepclassmembers class com.launcher.mono.** {
     @android.webkit.JavascriptInterface <methods>;
 }
 -dontwarn org.json.**

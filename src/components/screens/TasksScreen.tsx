@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { ArrowLeft, Check, Clock, Plus, Trash2 } from "lucide-react";
 import type { SkyDiveTask } from "../../types/skydive";
+import { formatDue } from "../../services/schedule";
 
 interface TasksScreenProps {
   tasks: SkyDiveTask[];
@@ -19,7 +20,9 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
 }) => {
   const [tab, setTab] = useState<"pending" | "completed" | "all">("pending");
   const [title, setTitle] = useState("");
-  const [dueLabel, setDueLabel] = useState("Today 5:00 PM");
+  const [dueAt, setDueAt] = useState("");
+  const [repeat, setRepeat] = useState<"none" | "daily" | "weekly">("none");
+  const [action, setAction] = useState("");
   const [description, setDescription] = useState("");
   const [showAdd, setShowAdd] = useState(false);
 
@@ -37,12 +40,18 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
     onAddTask({
       title: title.trim(),
       description: description.trim(),
-      dueLabel: dueLabel.trim() || "Anytime",
+      dueAt: Date.parse(dueAt) || undefined,
+      repeat,
+      action: action.trim() || undefined,
+      dueLabel: Date.parse(dueAt) ? formatDue(Date.parse(dueAt), repeat) : "Anytime",
       completed: false,
       source: "manual",
     });
     setTitle("");
     setDescription("");
+    setDueAt("");
+    setRepeat("none");
+    setAction("");
     setShowAdd(false);
   };
 
@@ -85,22 +94,16 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
             placeholder="Task title..."
             className="w-full rounded-xl bg-[#F5F5F5] border border-[#E5E5E5] px-3 py-2 text-[13.5px] font-medium focus:outline-none focus:border-[#171717]"
           />
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              type="text"
-              value={dueLabel}
-              onChange={(e) => setDueLabel(e.target.value)}
-              placeholder="Reminder time..."
-              className="rounded-xl bg-[#F5F5F5] border border-[#E5E5E5] px-3 py-2 text-[12px] focus:outline-none focus:border-[#171717]"
-            />
-            <input
-              type="text"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Notes (optional)"
-              className="rounded-xl bg-[#F5F5F5] border border-[#E5E5E5] px-3 py-2 text-[12px] focus:outline-none focus:border-[#171717]"
-            />
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <input type="datetime-local" aria-label="Remind me at" value={dueAt} onChange={(e) => setDueAt(e.target.value)} className="w-full min-w-0 rounded-xl bg-[#F5F5F5] border border-[#E5E5E5] px-3 py-2 text-[12px] focus:outline-none focus:border-[#171717]" />
+            <select aria-label="Repeat" value={repeat} onChange={(e) => setRepeat(e.target.value as typeof repeat)} className="w-full min-w-0 rounded-xl bg-[#F5F5F5] border border-[#E5E5E5] px-3 py-2 text-[12px] focus:outline-none focus:border-[#171717]">
+              <option value="none">Once</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+            </select>
           </div>
+          <input type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Notes (optional)" className="w-full min-w-0 rounded-xl bg-[#F5F5F5] border border-[#E5E5E5] px-3 py-2 text-[12px] focus:outline-none focus:border-[#171717]" />
+          <textarea value={action} onChange={(e) => setAction(e.target.value)} rows={2} placeholder="Let AI do this at that time (optional), e.g. save a news briefing note" className="w-full min-w-0 rounded-xl bg-[#F5F5F5] border border-[#E5E5E5] px-3 py-2 text-[12px] focus:outline-none focus:border-[#171717]" />
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -179,6 +182,7 @@ export const TasksScreen: React.FC<TasksScreenProps> = ({
                     {task.description}
                   </p>
                 )}
+                {task.action && <p className="text-[11.5px] text-[#525252] mt-1">AI will: {task.action}</p>}
                 <div className="flex items-center gap-2 mt-1.5 text-[11px] text-[#A3A3A3]">
                   <span className="inline-flex items-center gap-1">
                     <Clock className="w-3 h-3" />

@@ -2,10 +2,17 @@ import React, { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Grid3x3, SwitchCamera, Timer, Zap, ZapOff } from "lucide-react";
 import { bridgeToken } from "../../services/bridgeToken";
 
-export const CameraScreen: React.FC<{ permitted: boolean; onGrant: () => void; onBack: () => void }> = ({
+export const CameraScreen: React.FC<{
+  permitted: boolean;
+  onGrant: () => void;
+  onBack: () => void;
+  /** Set when the AI asked for a picture. */
+  onCapture?: (dataUrl: string) => void;
+}> = ({
   permitted,
   onGrant,
   onBack,
+  onCapture,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const trackRef = useRef<MediaStreamTrack | null>(null);
@@ -98,6 +105,14 @@ export const CameraScreen: React.FC<{ permitted: boolean; onGrant: () => void; o
     }
     setLast(url);
     setMessage(saved ? "Saved to Downloads" : "");
+    if (onCapture) {
+      const small = document.createElement("canvas");
+      const scale = Math.min(1, 1280 / Math.max(canvas.width, canvas.height));
+      small.width = Math.round(canvas.width * scale);
+      small.height = Math.round(canvas.height * scale);
+      small.getContext("2d")!.drawImage(canvas, 0, 0, small.width, small.height);
+      onCapture(small.toDataURL("image/jpeg", 0.85));
+    }
   };
 
   const shoot = (left = delay) => {

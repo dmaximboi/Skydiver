@@ -97,9 +97,37 @@ export function extensionToMonacoLanguage(extension: string): string {
     case "css":
       return "css";
     case "js":
+    case "jsx":
+    case "mjs":
       return "javascript";
     case "ts":
+    case "tsx":
       return "typescript";
+    case "py":
+      return "python";
+    case "java":
+      return "java";
+    case "kt":
+      return "kotlin";
+    case "c":
+    case "h":
+    case "cpp":
+      return "cpp";
+    case "go":
+      return "go";
+    case "rs":
+      return "rust";
+    case "php":
+      return "php";
+    case "sql":
+      return "sql";
+    case "sh":
+      return "shell";
+    case "yml":
+    case "yaml":
+      return "yaml";
+    case "svg":
+      return "xml";
     case "json":
       return "json";
     case "xml":

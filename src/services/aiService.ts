@@ -1,15 +1,27 @@
 import type { AIProviderId, PlannedToolCall } from "../types/skydive";
 import { bridgeToken } from "./bridgeToken";
-import { SKYDIVE_TOOLS, buildLauncherSystemPrompt, type ChatRequestBody } from "./aiTools";
+import { cleanReply } from "./text";
+import { SKYDIVE_TOOLS } from "./aiTools";
 
 // AI calls go straight from the phone to the provider, using the user's own key.
 // The key is stored and attached by the native app and is never readable here.
 
 export interface SendAIMessageResponse {
   reply: string;
-  toolCalls: PlannedToolCall[];
   model?: string;
   provider?: string;
+}
+
+export interface Turn {
+  role: "user" | "assistant";
+  content: string;
+  /** Pictures as data URLs. */
+  images?: string[];
+}
+
+export interface ToolOutcome {
+  output: string;
+  images?: string[];
 }
 
 const NEEDS_APP = "AI works in the SkyDive Android app, using your own API key.";
@@ -115,68 +127,130 @@ async function resolveModel(provider: AIProviderId, wanted?: string): Promise<st
   return model;
 }
 
-async function complete(opts: {
+const MAX_ROUNDS = 6;
+
+const openAiContent = (turn: Turn) =>
+  turn.images?.length
+    ? [
+        { type: "text", text: turn.content || "Look at this." },
+        ...turn.images.map((url) => ({ type: "image_url", image_url: { url } })),
+      ]
+    : turn.content;
+
+const claudeImage = (url: string) => {
+  const [head, data] = url.split(",");
+  return { type: "image", source: { type: "base64", media_type: head.slice(5, head.indexOf(";")), data } };
+};
+
+const claudeContent = (turn: Turn) =>
+  turn.images?.length
+    ? [...turn.images.map(claudeImage), { type: "text", text: turn.content || "Look at this." }]
+    : turn.content;
+
+/** Talks to the model, runs the tools it asks for, and hands the results back until it has an answer. */
+export async function runAgent(opts: {
   provider: AIProviderId;
   model?: string;
   system: string;
-  history?: Array<{ role: "user" | "assistant"; content: string }>;
-  message: string;
-  withTools?: boolean;
+  turns: Turn[];
+  execute?: (call: PlannedToolCall) => Promise<ToolOutcome>;
+  signal?: { cancelled: boolean };
 }): Promise<SendAIMessageResponse> {
-  const { provider } = opts;
+  const { provider, execute } = opts;
   const model = await resolveModel(provider, opts.model);
-  const messages = [...(opts.history ?? []).slice(-8), { role: "user", content: opts.message }];
+  const claude = provider === "claude";
+  // Only the latest turns are sent, and pictures only with the newest message.
+  const turns = opts.turns.slice(-20).map((t, i, all) => (i === all.length - 1 ? t : { ...t, images: undefined }));
+  const messages: any[] = turns.map((t) => ({ role: t.role, content: claude ? claudeContent(t) : openAiContent(t) }));
+  const said: string[] = [];
+  let usedModel = model;
 
-  if (provider === "claude") {
-    const data = await post(provider, {
-      model,
-      max_tokens: 4096,
-      system: opts.system,
-      messages,
-      ...(opts.withTools && {
-        tools: SKYDIVE_TOOLS.map((t) => ({
-          name: t.name,
-          description: t.description,
-          input_schema: t.parameters,
-        })),
-      }),
-    });
-    const blocks: any[] = data.content ?? [];
-    return {
-      reply: blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim(),
-      toolCalls: blocks
-        .filter((b) => b.type === "tool_use")
-        .map((b) => ({ id: b.id, name: b.name, arguments: b.input ?? {} })),
-      model: data.model || model,
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const withTools = Boolean(execute) && round < MAX_ROUNDS - 1;
+    const data = await post(
       provider,
-    };
+      claude
+        ? {
+            model,
+            max_tokens: 8192,
+            system: opts.system,
+            messages,
+            ...(withTools && {
+              tools: SKYDIVE_TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })),
+            }),
+          }
+        : {
+            model,
+            messages: [{ role: "system", content: opts.system }, ...messages],
+            ...(withTools && {
+              tools: SKYDIVE_TOOLS.map((t) => ({
+                type: "function",
+                function: { name: t.name, description: t.description, parameters: t.parameters },
+              })),
+            }),
+          }
+    );
+    usedModel = data.model || model;
+
+    const message = claude ? null : data.choices?.[0]?.message;
+    const blocks: any[] = claude ? (data.content ?? []) : [];
+    const text = claude
+      ? blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim()
+      : typeof message?.content === "string"
+        ? message.content.trim()
+        : "";
+    if (text) said.push(text);
+
+    const calls: PlannedToolCall[] = claude
+      ? blocks.filter((b) => b.type === "tool_use").map((b) => ({ id: b.id, name: b.name, arguments: b.input ?? {} }))
+      : (message?.tool_calls ?? []).map((c: any, i: number) => {
+          let args: Record<string, unknown> = {};
+          try {
+            args = JSON.parse(c.function?.arguments || "{}");
+          } catch {
+            args = { invalid: true };
+          }
+          return { id: c.id || `call_${Date.now()}_${i}`, name: c.function?.name, arguments: args };
+        });
+    if (!calls.length || !execute || opts.signal?.cancelled) break;
+
+    const results: Array<{ id: string; outcome: ToolOutcome }> = [];
+    for (const toolCall of calls) {
+      if (opts.signal?.cancelled) break;
+      let outcome: ToolOutcome;
+      try {
+        outcome = toolCall.arguments.invalid
+          ? { output: "The arguments were not valid JSON. Try again." }
+          : await execute(toolCall);
+      } catch (err) {
+        outcome = { output: `Failed: ${err instanceof Error ? err.message : "unknown error"}` };
+      }
+      results.push({ id: toolCall.id!, outcome });
+    }
+    if (opts.signal?.cancelled) break;
+
+    const images = results.flatMap((r) => r.outcome.images ?? []);
+    if (claude) {
+      messages.push({ role: "assistant", content: blocks });
+      messages.push({
+        role: "user",
+        content: [
+          ...results.map((r) => ({ type: "tool_result", tool_use_id: r.id, content: r.outcome.output })),
+          ...images.map(claudeImage),
+        ],
+      });
+    } else {
+      // The raw message goes back so provider-specific fields (signatures, reasoning) survive.
+      messages.push(message);
+      for (const r of results) messages.push({ role: "tool", tool_call_id: r.id, content: r.outcome.output });
+      if (images.length) {
+        messages.push({ role: "user", content: openAiContent({ role: "user", content: "The picture from the tool.", images }) });
+      }
+    }
   }
 
-  const data = await post(provider, {
-    model,
-    messages: [{ role: "system", content: opts.system }, ...messages],
-    ...(opts.withTools && {
-      tools: SKYDIVE_TOOLS.map((t) => ({
-        type: "function",
-        function: { name: t.name, description: t.description, parameters: t.parameters },
-      })),
-    }),
-  });
-  const msg = data.choices?.[0]?.message;
-  return {
-    reply: typeof msg?.content === "string" ? msg.content.trim() : "",
-    toolCalls: (msg?.tool_calls ?? []).map((call: any, i: number) => {
-      let args: Record<string, unknown> = {};
-      try {
-        args = JSON.parse(call.function?.arguments || "{}");
-      } catch {
-        // Ignore malformed arguments.
-      }
-      return { id: call.id || `call_${Date.now()}_${i}`, name: call.function?.name, arguments: args };
-    }),
-    model: data.model || model,
-    provider,
-  };
+  // Earlier rounds are usually "let me look that up"; the last thing said is the answer.
+  return { reply: said[said.length - 1] || "", model: usedModel, provider };
 }
 
 export async function testAIProviderConnection(
@@ -184,11 +258,11 @@ export async function testAIProviderConnection(
   model: string
 ): Promise<{ ok: boolean; message: string }> {
   try {
-    const out = await complete({
+    const out = await runAgent({
       provider,
       model,
       system: "Reply concisely.",
-      message: "Respond with the single word: Ready.",
+      turns: [{ role: "user", content: "Respond with the single word: Ready." }],
     });
     return { ok: true, message: `Connected via ${out.model}: ${out.reply || "Ready"}` };
   } catch (err) {
@@ -196,22 +270,10 @@ export async function testAIProviderConnection(
   }
 }
 
-export async function sendSkyDivePrompt(
-  payload: ChatRequestBody & {
-    provider: AIProviderId;
-    model: string;
-  }
-): Promise<SendAIMessageResponse> {
-  const out = await complete({
-    provider: payload.provider,
-    model: payload.model,
-    system: buildLauncherSystemPrompt(payload),
-    history: payload.history,
-    message: payload.message,
-    withTools: true,
-  });
-  const names = out.toolCalls.map((c) => c.name.replace(/_/g, " ")).join(", ");
-  return { ...out, reply: out.reply || (names ? `Executing: ${names}.` : "Done.") };
+export function firstProviderWithKey(preferred?: AIProviderId): AIProviderId {
+  const providers: AIProviderId[] = ["gemini", "openai", "claude", "deepseek"];
+  if (preferred && hasAIKey(preferred)) return preferred;
+  return providers.find(hasAIKey) ?? preferred ?? "gemini";
 }
 
 /** Summaries use the first provider the user has saved a key for. */
@@ -221,21 +283,20 @@ export async function summarizeContent(params: {
   kind: "news" | "document";
   question?: string;
 }): Promise<string> {
-  const providers: AIProviderId[] = ["gemini", "openai", "claude", "deepseek"];
-  const provider = providers.find(hasAIKey) ?? providers[0];
+  const provider = firstProviderWithKey();
   const content = params.chunks.slice(0, 5).join("\n\n---\n\n").slice(0, 32000);
   const task = params.question
     ? `Answer this question from the text: ${params.question}`
     : params.kind === "news"
       ? "Provide a concise 3-bullet summary and key takeaway."
       : "Summarize: 1) Core purpose, 2) Key facts and decisions, 3) Action items if any.";
-  const out = await complete({
+  const out = await runAgent({
     provider,
-    system: "Be accurate and concise, grounded only in the provided text.",
-    message: `Title: ${params.title}\n\n${content}\n\n${task}`,
+    system: "Be accurate and concise, grounded only in the provided text. Plain text only: no markdown symbols and no em dashes.",
+    turns: [{ role: "user", content: `Title: ${params.title}\n\n${content}\n\n${task}` }],
   });
   if (!out.reply) throw new Error("The AI returned an empty summary.");
-  return out.reply;
+  return cleanReply(out.reply);
 }
 
 export function summarizeNewsOrText(params: {
@@ -244,4 +305,36 @@ export function summarizeNewsOrText(params: {
   question?: string;
 }): Promise<string> {
   return summarizeContent({ ...params, chunks: [params.text], kind: "news" });
+}
+
+// Pictures: only OpenAI and Gemini offer them. Model names are asked for, not fixed.
+const IMAGE_MODEL: Partial<Record<AIProviderId, RegExp>> = { openai: /^gpt-image/, gemini: /banana|flash.*image/ };
+
+export async function generateImage(prompt: string, preferred: AIProviderId): Promise<string> {
+  const provider = [preferred, "gemini" as const, "openai" as const].find((p) => IMAGE_MODEL[p] && hasAIKey(p));
+  if (!provider) throw new Error("Pictures need a Gemini or ChatGPT (OpenAI) API key. Add one in Settings > AI.");
+  if (!window.NativeLauncher?.aiImage) throw new Error(NEEDS_APP);
+
+  const list = await call(provider, (id) => window.NativeLauncher!.aiModels!(token, provider, id));
+  const rank = (id: string) => (/pro|lite|mini/.test(id) ? 0 : 2) + (id.includes("banana") ? 1 : 0);
+  const model = (list.data ?? [])
+    .map((m: { id: string }) => m.id.replace(/^models\//, ""))
+    .filter((id: string) => IMAGE_MODEL[provider]!.test(id))
+    .sort((a: string, b: string) => rank(b) - rank(a) || b.localeCompare(a, undefined, { numeric: true }))[0];
+  if (!model) throw new Error("This key has no picture model available.");
+
+  const body =
+    provider === "openai"
+      ? { model, prompt, size: "1024x1024" }
+      : { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ["TEXT", "IMAGE"] } };
+  const data = await call(provider, (id) => window.NativeLauncher!.aiImage!(token, provider, model, JSON.stringify(body), id));
+
+  if (provider === "openai") {
+    const b64 = data.data?.[0]?.b64_json;
+    if (b64) return `data:image/png;base64,${b64}`;
+  } else {
+    const part = data.candidates?.[0]?.content?.parts?.find((p: any) => p.inlineData?.data);
+    if (part) return `data:${part.inlineData.mimeType || "image/png"};base64,${part.inlineData.data}`;
+  }
+  throw new Error("The model did not return a picture. Try describing it differently.");
 }
