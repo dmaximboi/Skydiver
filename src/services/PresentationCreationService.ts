@@ -1,4 +1,3 @@
-import PptxGenJS from "pptxgenjs";
 import type { PresentationStructuredData } from "../types/skydive";
 
 export function parseContentToPresentationData(
@@ -60,6 +59,7 @@ export async function generatePptxBlob(
   content: string,
   structured?: PresentationStructuredData
 ): Promise<Blob> {
+  const { default: PptxGenJS } = await import("pptxgenjs");
   const data = structured || parseContentToPresentationData(title, content);
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_16x9";

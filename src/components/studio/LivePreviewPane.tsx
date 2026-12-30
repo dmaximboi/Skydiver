@@ -4,6 +4,7 @@ import type { SkyDiveArtifact } from "../../types/skydive";
 import { parseTextToDocumentData } from "../../services/DocumentCreationService";
 import { parseContentToSpreadsheetData } from "../../services/SpreadsheetCreationService";
 import { parseContentToPresentationData } from "../../services/PresentationCreationService";
+import { buildReactDoc } from "../../services/reactPreview";
 import { MonoSwitch } from "../ui/MonoSwitch";
 
 interface LivePreviewPaneProps {
@@ -38,20 +39,42 @@ export const LivePreviewPane: React.FC<LivePreviewPaneProps> = ({
     return () => window.removeEventListener("message", onMsg);
   }, []);
 
-  const combinedWebSrcDoc = useMemo(() => {
-    if (artifact.category !== "web" && artifact.extension !== "js") return "";
+  const runnable = artifact.category === "web" || /^(js|jsx|ts|tsx)$/.test(artifact.extension);
+  // Everything under "Web Projects/<name>/" is one project.
+  const root = /^Web Projects\/[^/]+/.exec(artifact.folder)?.[0] ?? artifact.folder;
 
-    const folderFiles = allArtifacts.filter((a) => a.folder === artifact.folder);
+  const preview = useMemo(() => {
+    if (!runnable) return { doc: "", error: "" };
+    const project = allArtifacts
+      .filter((a) => a.folder === root || a.folder.startsWith(`${root}/`))
+      .map((a) => ({ artifact: a, path: `${a.folder.slice(root.length + 1)}/${a.name}`.replace(/^\//, "") }));
+    const open = project.find((f) => f.artifact.id === artifact.id)?.path ?? artifact.name;
+
+    const isReact =
+      /^(jsx|tsx)$/.test(artifact.extension) ||
+      (artifact.extension !== "html" && project.some((f) => /^(jsx|tsx)$/.test(f.artifact.extension)));
+    if (isReact || artifact.extension === "ts") {
+      try {
+        const sources = project.map((f) => ({ path: f.path, content: f.artifact.id === artifact.id ? artifact.content : f.artifact.content }));
+        return { doc: buildReactDoc(sources, open), error: "" };
+      } catch (err) {
+        return { doc: "", error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+
+    const files = project.map((f) => (f.artifact.id === artifact.id ? artifact : f.artifact));
     const htmlFile =
       artifact.extension === "html"
         ? artifact
-        : folderFiles.find((f) => f.extension === "html");
-    const cssFiles = folderFiles.filter((f) => f.extension === "css");
-    const jsFiles = folderFiles.filter((f) => f.extension === "js");
+        : files.find((f) => f.name === "index.html") ?? files.find((f) => f.extension === "html");
+    const cssFiles = files.filter((f) => f.extension === "css");
+    const jsFiles = files.filter((f) => f.extension === "js");
 
     const baseHtml =
       htmlFile?.content ||
-      `<!doctype html><html><head><meta charset="UTF-8"/></head><body><div style="padding:20px;font-family:sans-serif">Previewing ${artifact.name}</div></body></html>`;
+      (artifact.extension === "svg"
+        ? artifact.content
+        : `<!doctype html><html><head><meta charset="UTF-8"/></head><body></body></html>`);
 
     const cssBlock = cssFiles.map((f) => `<style>${f.content}</style>`).join("\n");
     const errorHook = `<script>
@@ -59,31 +82,22 @@ window.addEventListener("error", function(e) {
   window.parent.postMessage({ type: "skydive-preview-error", message: e.message || "Script error" }, "*");
 });
 </script>`;
-    const jsBlock = jsFiles
-      .map((f) => `<script>\ntry {\n${f.content}\n} catch (err) { window.parent.postMessage({ type: "skydive-preview-error", message: err && err.message ? err.message : String(err) }, "*"); }\n</script>`)
-      .join("\n");
+    const jsBlock = jsFiles.map((f) => `<script>\n${f.content.replace(/<\/script/gi, "<\\/script")}\n</script>`).join("\n");
 
     let doc = baseHtml;
-    if (doc.includes("</head>")) {
-      doc = doc.replace("</head>", `${cssBlock}\n${errorHook}\n</head>`);
-    } else {
-      doc = `${cssBlock}\n${errorHook}\n${doc}`;
-    }
+    doc = doc.includes("</head>")
+      ? doc.replace("</head>", () => `${cssBlock}\n${errorHook}\n</head>`)
+      : `${cssBlock}\n${errorHook}\n${doc}`;
+    doc = doc.includes("</body>") ? doc.replace("</body>", () => `${jsBlock}\n</body>`) : `${doc}\n${jsBlock}`;
+    return { doc, error: "" };
+  }, [allArtifacts, artifact, root, runnable]);
 
-    if (doc.includes("</body>")) {
-      doc = doc.replace("</body>", `${jsBlock}\n</body>`);
-    } else {
-      doc = `${doc}\n${jsBlock}`;
-    }
-    return doc;
-  }, [allArtifacts, artifact]);
-
-  if (artifact.category === "web" || artifact.extension === "js") {
+  if (runnable) {
     return (
       <div className="flex flex-col h-full min-h-0 bg-[#F5F5F5]">
         <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#FFFFFF] border-b border-[#E5E5E5] shrink-0">
           <span className="text-[11px] font-semibold text-[#262626]">
-            Sandboxed Live Preview · {artifact.folder}
+            Sandboxed Live Preview · {root}
           </span>
           <div className="flex items-center gap-2.5 shrink-0">
             <div className="flex items-center gap-1.5">
@@ -117,16 +131,16 @@ window.addEventListener("error", function(e) {
             ref={iframeRef}
             title={`Preview ${artifact.name}`}
             sandbox="allow-scripts"
-            srcDoc={combinedWebSrcDoc}
+            srcDoc={preview.doc}
             className={`h-full bg-[#FFFFFF] border border-[#E5E5E5] rounded-xl shadow-sm transition-all ${
               mobileWidth ? "w-[360px] max-w-full" : "w-full"
             }`}
           />
         </div>
 
-        {runtimeError && (
+        {(preview.error || runtimeError) && (
           <div className="px-3 py-2 bg-[#171717] text-[#FFFFFF] text-[11.5px] font-mono-tabular border-t border-[#262626] shrink-0">
-            Preview Error: {runtimeError}
+            Preview Error: {preview.error || runtimeError}
           </div>
         )}
       </div>

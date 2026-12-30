@@ -10,7 +10,6 @@ import {
   Home,
   Image as ImageIcon,
   LayoutGrid,
-  Loader2,
   Menu,
   Mic,
   MicOff,
@@ -43,8 +42,10 @@ import { BrandLogo } from "../common/BrandLogo";
 import { searchPhone, type SearchSources } from "../../services/search";
 import { SearchResults } from "../SearchResults";
 import { NotificationNotice } from "../NotificationNotice";
+import { SnapPager } from "./SnapPager";
+import { ThinkingWords } from "../common/ThinkingWords";
 
-export type MinimalPanelId = "ai" | "home" | "notes";
+export type MinimalPanelId = "discovery" | "ai" | "home" | "notes";
 
 interface MinimalFocusLauncherProps {
   now: Date;
@@ -55,9 +56,9 @@ interface MinimalFocusLauncherProps {
   onDismissNotification: (id: string) => void;
   onSelectNotification: (item: SkyDiveNotificationItem) => void;
   onClearNotifications: () => void;
-  aiInput: string;
-  onAiInputChange: (val: string) => void;
-  onAiSubmit: () => void;
+  discovery: React.ReactNode;
+  onAiSubmit: (text: string) => void;
+  onAskInBackground: (text: string) => void;
   onToggleAiMic: () => void;
   isAiListening: boolean;
   isAiBusy: boolean;
@@ -73,7 +74,6 @@ interface MinimalFocusLauncherProps {
   onOpenGoogleShortcut: (id: GoogleShortcutId) => void;
   onOpenMenu: () => void;
   onOpenAllApps: () => void;
-  onOpenDiscovery: () => void;
   onToggleClockFormat: () => void;
   searchSources: SearchSources;
   counts: {
@@ -83,7 +83,7 @@ interface MinimalFocusLauncherProps {
   };
 }
 
-const PANELS: MinimalPanelId[] = ["ai", "home", "notes"];
+const PANELS: MinimalPanelId[] = ["discovery", "ai", "home", "notes"];
 
 export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
   now,
@@ -94,9 +94,9 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
   onDismissNotification,
   onSelectNotification,
   onClearNotifications,
-  aiInput,
-  onAiInputChange,
+  discovery,
   onAiSubmit,
+  onAskInBackground,
   onToggleAiMic,
   isAiListening,
   isAiBusy,
@@ -112,12 +112,24 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
   onOpenGoogleShortcut,
   onOpenMenu,
   onOpenAllApps,
-  onOpenDiscovery,
   onToggleClockFormat,
   counts,
   searchSources,
 }) => {
   const [activePanel, setActivePanel] = useState<MinimalPanelId>("home");
+  const [aiInput, onAiInputChange] = useState("");
+  const [asked, setAsked] = useState(false);
+  const sendAi = () => {
+    if (!aiInput.trim()) return;
+    onAiSubmit(aiInput);
+    onAiInputChange("");
+  };
+  useEffect(() => {
+    const home = () => setActivePanel("home");
+    window.addEventListener("skydive-go-home", home);
+    return () => window.removeEventListener("skydive-go-home", home);
+  }, []);
+  const onOpenDiscovery = () => setActivePanel("discovery");
   const [notifOpen, setNotifOpen] = useState(false);
   const [quickNotePlainText, setQuickNotePlainText] = useState("");
   const quickNoteRef = useRef<TipTapQuickNoteHandle | null>(null);
@@ -126,12 +138,6 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
   const [savedFeedback, setSavedFeedback] = useState(false);
   const [quickSearch, setQuickSearch] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
-
-  // Horizontal swipe gesture tracking
-  const dragStartX = useRef<number | null>(null);
-  const dragStartY = useRef<number | null>(null);
-  const isHorizontalDrag = useRef(false);
-  const [dragOffsetPx, setDragOffsetPx] = useState(0);
 
   // Sync external AI writes into the TipTap editor cleanly
   useEffect(() => {
@@ -189,65 +195,6 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
         n.app.toLowerCase().includes("message") ||
         n.app.toLowerCase().includes("gmail"))
   );
-
-  const swallowClick = useRef(false);
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    swallowClick.current = false;
-    const target = e.target as HTMLElement;
-    if (
-      target.closest(
-        "input, textarea, select, [contenteditable='true'], [data-no-swipe='true']"
-      )
-    ) {
-      return;
-    }
-    dragStartX.current = e.clientX;
-    dragStartY.current = e.clientY;
-    isHorizontalDrag.current = false;
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (dragStartX.current === null || dragStartY.current === null) return;
-    const dx = e.clientX - dragStartX.current;
-    const dy = e.clientY - dragStartY.current;
-
-    if (!isHorizontalDrag.current) {
-      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-        isHorizontalDrag.current = true;
-        swallowClick.current = true;
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } else if (Math.abs(dy) > 14) {
-        dragStartX.current = null;
-        dragStartY.current = null;
-        return;
-      } else {
-        return;
-      }
-    }
-
-    const resistance =
-      (activeIndex === 0 && dx > 0) ||
-      (activeIndex === PANELS.length - 1 && dx < 0)
-        ? 0.25
-        : 1;
-    setDragOffsetPx(dx * resistance);
-  };
-
-  const handlePointerUp = () => {
-    if (dragStartX.current === null) return;
-    const dx = dragOffsetPx;
-    dragStartX.current = null;
-    dragStartY.current = null;
-    isHorizontalDrag.current = false;
-    setDragOffsetPx(0);
-
-    if (dx < -55 && activeIndex < PANELS.length - 1) {
-      setActivePanel(PANELS[activeIndex + 1]);
-    } else if (dx > 55 && activeIndex > 0) {
-      setActivePanel(PANELS[activeIndex - 1]);
-    }
-  };
 
   const handleShareNote = async () => {
     const text = (quickNoteRef.current?.getText() || quickNotePlainText).trim();
@@ -321,9 +268,10 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
   const searching = Boolean(quickSearch.trim());
   const results = useMemo(() => searchPhone(quickSearch, searchSources), [quickSearch, searchSources]);
   const askAi = () => {
-    onAiInputChange(quickSearch.trim());
+    onAskInBackground(quickSearch.trim());
     setQuickSearch("");
-    setActivePanel("ai");
+    setAsked(true);
+    setTimeout(() => setAsked(false), 4000);
   };
 
   const handleKeypadChar = (ch: string) => {
@@ -394,7 +342,7 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
 
   const handleKeypadEnter = () => {
     if (activePanel === "ai") {
-      if (aiInput.trim()) onAiSubmit();
+      sendAi();
     } else if (activePanel === "notes") {
       quickNoteRef.current?.insertNewline();
     } else if (quickSearch.trim()) {
@@ -409,22 +357,9 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
 
   const framing = settings.wallpaperFraming ?? DEFAULT_WALLPAPER_FRAMING;
 
-  const isDragging = dragOffsetPx !== 0;
-
   return (
     <div
       className="relative w-full h-full overflow-hidden bg-[#0A0A0A] text-[#FFFFFF] select-none flex flex-col"
-      onPointerDown={handlePointerDown}
-      onClickCapture={(e) => {
-        if (!swallowClick.current) return;
-        swallowClick.current = false;
-        e.preventDefault();
-        e.stopPropagation();
-      }}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
-      style={{ touchAction: "pan-y" }}
     >
       {/* Full-bleed dark frosted monochrome backdrop respecting user wallpaper framing */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden bg-[#0A0A0A]">
@@ -456,20 +391,17 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
         )}
       </div>
 
-      {/* 3-Panel Horizontal Swipe Track: [AI Assistant | Home | Quick Notes] */}
       <div className="relative z-10 flex-1 min-h-0 overflow-hidden">
-        <div
-          className={`flex w-[300%] h-full ${
-            isDragging ? "" : "transition-transform duration-300 ease-out"
-          }`}
-          style={{
-            transform: `translate3d(calc(-${activeIndex * 33.333333}% + ${dragOffsetPx}px), 0, 0)`,
-          }}
-        >
-          {/* ================= PANEL 0: AI ASSISTANT (Image 2 Inspiration) ================= */}
-          <section
-            aria-label="AI Panel"
-            className="w-1/3 h-full flex flex-col justify-between px-5 sm:px-8 pt-3 pb-2 overflow-y-auto skydive-scroll"
+        <SnapPager
+          index={activeIndex}
+          onIndex={(i) => setActivePanel(PANELS[i] ?? "home")}
+          pages={[
+            { label: "Discover", node: discovery },
+            {
+              label: "AI Panel",
+              node: (
+          <div
+            className="w-full h-full flex flex-col justify-between px-5 sm:px-8 pt-3 pb-2 overflow-y-auto skydive-scroll"
           >
             <div className="w-full max-w-xl mx-auto flex flex-col gap-3">
               {/* Floating dark translucent AI card */}
@@ -479,7 +411,7 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    onAiSubmit();
+                    sendAi();
                   }}
                   className="flex items-center gap-2.5 rounded-full bg-[#262626]/95 border border-[#FFFFFF]/8 px-3 py-2"
                 >
@@ -497,15 +429,10 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
                   {aiInput.trim().length > 0 && (
                     <button
                       type="submit"
-                      disabled={isAiBusy}
                       aria-label="Send message"
                       className="w-8 h-8 rounded-full bg-[#FFFFFF] text-[#000000] flex items-center justify-center shrink-0 hover:bg-[#E5E5E5] active:scale-95 transition-all disabled:opacity-50"
                     >
-                      {isAiBusy ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <ArrowUp className="w-4 h-4 stroke-[2.5]" />
-                      )}
+                      <ArrowUp className="w-4 h-4 stroke-[2.5]" />
                     </button>
                   )}
                 </form>
@@ -565,9 +492,7 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
                   <div className="rounded-2xl bg-[#0F0F0F]/80 border border-[#FFFFFF]/8 p-3.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-[#A3A3A3]">
-                        {isAiBusy
-                          ? liveTask?.description || "SkyDive is thinking..."
-                          : "Latest response"}
+                        {isAiBusy ? <ThinkingWords /> : "Latest response"}
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
                         <button
@@ -643,12 +568,14 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
             </div>
 
             <div className="h-4 shrink-0" />
-          </section>
-
-          {/* ================= PANEL 1: MINIMAL HOME (Image 1 Inspiration) ================= */}
-          <section
-            aria-label="Minimal Home"
-            className="w-1/3 h-full flex flex-col justify-between px-5 sm:px-10 pt-2.5 pb-1.5 overflow-hidden"
+          </div>
+              ),
+            },
+            {
+              label: "Minimal Home",
+              node: (
+          <div
+            className="w-full h-full flex flex-col justify-between px-5 sm:px-10 pt-2.5 pb-1.5 overflow-hidden"
           >
             {/* Top Clock + Date (left) and Notification Counter + Menu (right) */}
             <header className="w-full max-w-3xl mx-auto flex items-start justify-between gap-4 shrink-0">
@@ -785,10 +712,18 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
                 </div>
               ) : (
                 <span className="text-[11px] text-[#A3A3A3]/70 tracking-wide">
-                  Type to search your phone
+                  {asked ? "Asked. You will get a notification." : "Type to search or ask AI"}
                 </span>
               )}
 
+              <button
+                type="button"
+                onClick={onToggleAiMic}
+                aria-label="Talk to AI"
+                className="w-9 h-9 rounded-full bg-[#FFFFFF] text-[#000000] flex items-center justify-center shrink-0 ml-auto active:scale-95"
+              >
+                <AudioLines className="w-4 h-4" />
+              </button>
               <button
                 type="button"
                 onClick={onOpenAllApps}
@@ -797,12 +732,14 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
                 All Apps
               </button>
             </div>
-          </section>
-
-          {/* ================= PANEL 2: TIPTAP QUICK NOTES ================= */}
-          <section
-            aria-label="Quick Notes"
-            className="w-1/3 h-full flex flex-col px-5 sm:px-8 pt-2.5 pb-1.5 overflow-hidden"
+          </div>
+              ),
+            },
+            {
+              label: "Quick Notes",
+              node: (
+          <div
+            className="w-full h-full flex flex-col px-5 sm:px-8 pt-2.5 pb-1.5 overflow-hidden"
           >
             <div className="w-full max-w-2xl mx-auto flex flex-col flex-1 min-h-0 gap-2">
               {/* Header: Quick Notes title + Save / Share / Clear */}
@@ -877,8 +814,11 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
                 }
               />
             </div>
-          </section>
-        </div>
+          </div>
+              ),
+            },
+          ]}
+        />
       </div>
 
       {/* Compact Miniature 3-Icon Switcher above hairline (exact screenshot scale) */}
@@ -887,6 +827,18 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
         className="relative z-20 shrink-0 px-6 pt-1 pb-0.5 flex flex-col items-center gap-1"
       >
         <div className="flex items-center justify-center gap-1">
+          <button
+            type="button"
+            onClick={onOpenDiscovery}
+            aria-label="Discover Panel"
+            aria-current={activePanel === "discovery" ? "page" : undefined}
+            className={`w-6 h-5 rounded-full flex items-center justify-center ${
+              activePanel === "discovery" ? "text-[#FFFFFF]" : "text-[#A3A3A3]/45"
+            }`}
+          >
+            <Compass className="w-[12px] h-[12px]" />
+          </button>
+
           <button
             type="button"
             onClick={() => setActivePanel("ai")}
@@ -937,7 +889,7 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
       </nav>
 
       {/* Built-in BlackBerry-style Translucent Screen Keypad with cursor glide */}
-      <BuiltInKeypad
+      {activePanel !== "discovery" && <BuiltInKeypad
         layout={settings.keypadLayout}
         onKey={handleKeypadChar}
         onBackspace={handleKeypadBackspace}
@@ -948,7 +900,7 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
             ? onOpenKeyboardSettings()
             : onNavigate("settings")
         }
-      />
+      />}
 
       {/* Monochrome Dark Glass Notifications Sheet */}
       {notifOpen && (

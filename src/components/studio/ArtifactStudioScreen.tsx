@@ -27,7 +27,9 @@ import type {
   ArtifactExtension,
   SkyDiveArtifact,
 } from "../../types/skydive";
+import { saveFile } from "../../services/saveFile";
 import {
+  buildArtifactBlob,
   exportArtifactFile,
   formatBytes,
   sanitizeFolderName,
@@ -77,6 +79,10 @@ const FORMAT_OPTIONS: ArtifactExtension[] = [
   "css",
   "js",
   "ts",
+  "jsx",
+  "tsx",
+  "py",
+  "kt",
   "json",
   "xml",
   "xlsx",
@@ -97,15 +103,12 @@ function getWorkspaceHint(
   allArtifacts: SkyDiveArtifact[]
 ): string {
   const ext = artifact.extension.toUpperCase();
-  if (artifact.category === "web" || artifact.extension === "js") {
-    const siblingCount = allArtifacts.filter(
-      (a) =>
-        a.folder === artifact.folder &&
-        (a.category === "web" || a.extension === "js")
-    ).length;
+  if (artifact.category === "web" || /^(js|jsx|ts|tsx)$/.test(artifact.extension)) {
+    const root = /^Web Projects\/[^/]+/.exec(artifact.folder)?.[0] ?? artifact.folder;
+    const siblingCount = allArtifacts.filter((a) => a.folder === root || a.folder.startsWith(`${root}/`)).length;
     return siblingCount > 1
-      ? `Web project bundle: All ${siblingCount} HTML/CSS/JS files in "${artifact.folder}" run together inside Live Preview.`
-      : `Web file (.${ext}): Edit code below and switch to Preview to run it in a live sandbox.`;
+      ? `Project: the ${siblingCount} files in "${root}" run together in Preview (HTML, CSS, JS or React).`
+      : `.${ext} file: edit below, then switch to Preview to run it.`;
   }
   if (artifact.category === "spreadsheet") {
     return `Spreadsheet (.${ext}): Comma-separated rows below render as a table in Preview and export to .${ext}.`;
@@ -374,6 +377,24 @@ export const ArtifactStudioScreen: React.FC<ArtifactStudioScreenProps> = ({
     setStatusBanner(`Created ${newFileName.trim()}.${newExt} in ${targetFolder}`);
   };
 
+  const exportFolder = async (path: string) => {
+    const inside = artifacts.filter((a) => a.folder === path || a.folder.startsWith(`${path}/`));
+    try {
+      const { default: JSZip } = await import("jszip");
+      const zip = new JSZip();
+      for (const a of inside) {
+        zip.file(`${a.folder}/${a.name}`.slice(path.length + 1), await buildArtifactBlob(a));
+      }
+      const url = URL.createObjectURL(await zip.generateAsync({ type: "blob", mimeType: "application/zip" }));
+      const name = `${path.split("/").pop()}.zip`;
+      saveFile(url, name);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setStatusBanner(`Exported ${name} (${inside.length} files)`);
+    } catch (err) {
+      setStatusBanner(err instanceof Error ? err.message : "Could not zip that folder.");
+    }
+  };
+
   const renderFolderNode = (node: FolderTreeNode, depth = 0): React.ReactNode => {
     const isCollapsed = Boolean(collapsedFolders[node.path]);
     const isEmpty = node.totalFiles === 0;
@@ -417,6 +438,17 @@ export const ArtifactStudioScreen: React.FC<ArtifactStudioScreenProps> = ({
             >
               <FilePlus2 className="w-3.5 h-3.5" />
             </button>
+            {!isEmpty && (
+              <button
+                type="button"
+                onClick={() => exportFolder(node.path)}
+                aria-label={`Download ${node.name} as ZIP`}
+                title="Download folder as ZIP"
+                className="p-1 rounded-lg hover:bg-[#E5E5E5] text-[#262626]"
+              >
+                <Download className="w-3.5 h-3.5" />
+              </button>
+            )}
             {isEmpty && (
               <button
                 type="button"

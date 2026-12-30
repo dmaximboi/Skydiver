@@ -32,7 +32,7 @@ object AIClient {
                 connection.requestMethod = if (body == null) "GET" else "POST"
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 15_000
-                connection.readTimeout = 90_000
+                connection.readTimeout = 180_000
                 if (provider == "claude") {
                     connection.setRequestProperty("x-api-key", key)
                     connection.setRequestProperty("anthropic-version", "2023-06-01")

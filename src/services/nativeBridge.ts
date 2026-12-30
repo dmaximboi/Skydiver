@@ -80,7 +80,16 @@ export const GOOGLE_APPS_CATALOG: GoogleAppEntry[] = [
   { id: "news", label: "News", packageName: "com.google.android.apps.magazines", url: "https://news.google.com" },
 ];
 
+let appCache: { at: number; apps: NativeAppInfo[] } | null = null;
+/** Listing apps is slow on Android, and search asks on every keystroke. */
 export function getInstalledDeviceApps(): NativeAppInfo[] {
+  if (appCache && Date.now() - appCache.at < 60_000) return appCache.apps;
+  const apps = readInstalledApps();
+  if (apps.length) appCache = { at: Date.now(), apps };
+  return apps;
+}
+
+function readInstalledApps(): NativeAppInfo[] {
   try {
     const raw = window.NativeLauncher?.listInstalledApps?.();
     const parsed = raw ? JSON.parse(raw) as NativeAppInfo[] : [];
@@ -181,7 +190,16 @@ export function requestNativeContactsPermission(): boolean {
   try { return window.NativeLauncher?.requestContactsPermission?.() ?? false; } catch { return false; }
 }
 
-export function getNativeContacts(): Array<{ id: string; name: string; phone: string; role: string; lastContacted: string }> {
+type NativeContact = { id: string; name: string; phone: string; role: string; lastContacted: string };
+let contactCache: { at: number; contacts: NativeContact[] } | null = null;
+export function getNativeContacts(): NativeContact[] {
+  if (contactCache && Date.now() - contactCache.at < 30_000) return contactCache.contacts;
+  const contacts = readNativeContacts();
+  if (contacts.length) contactCache = { at: Date.now(), contacts };
+  return contacts;
+}
+
+function readNativeContacts(): NativeContact[] {
   try {
     const raw = window.NativeLauncher?.listContacts?.(bridgeToken);
     const parsed = raw ? JSON.parse(raw) : [];

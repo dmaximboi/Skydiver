@@ -73,6 +73,8 @@ export interface SkyDiveNote {
   title: string;
   content: string;
   htmlContent?: string;
+  /** Picture ids in the blob store. */
+  images?: string[];
   pinned: boolean;
   source: "manual" | "ai" | "voice";
   category: string;
@@ -85,6 +87,12 @@ export interface SkyDiveTask {
   description: string;
   completed: boolean;
   dueLabel: string;
+  /** When to alert, in epoch ms. */
+  dueAt?: number;
+  repeat?: "none" | "daily" | "weekly";
+  /** Instruction the assistant carries out when the task is due. */
+  action?: string;
+  firedAt?: number;
   source: "manual" | "ai";
   createdAt: string;
 }
@@ -94,6 +102,10 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   timestamp: string;
+  images?: string[];
+  /** Names of attached files; their text is kept for follow-up questions. */
+  files?: Array<{ name: string; text: string }>;
+  error?: boolean;
   toolsExecuted?: Array<{ name: string; summary: string }>;
 }
 
@@ -112,7 +124,8 @@ export interface SkyDiveNotificationItem {
   body: string;
   time: string;
   unread: boolean;
-  actionType?: "message" | "new-file" | "task";
+  actionType?: "message" | "new-file" | "task" | "ai";
+  conversationId?: string;
   fileId?: string;
 }
 
@@ -208,20 +221,8 @@ export interface ActionExecutionLog {
   detail: string;
 }
 
-export type ArtifactExtension =
-  | "docx"
-  | "pdf"
-  | "txt"
-  | "md"
-  | "html"
-  | "css"
-  | "js"
-  | "ts"
-  | "json"
-  | "xml"
-  | "xlsx"
-  | "csv"
-  | "pptx";
+/** Any file extension. */
+export type ArtifactExtension = string;
 
 export type ArtifactCategory =
   | "document"
@@ -349,16 +350,7 @@ export interface NewFileDetectionEvent {
   dismissed: boolean;
 }
 
-export interface NewsArticle {
-  id: string;
-  title: string;
-  summary: string;
-  source: string;
-  feedId: string;
-  url: string;
-  publishedAt: string;
-  category: string;
-}
+export type NewsArticle = import("../services/newsCore").NewsItem;
 
 export interface WhatsAppStatusItem {
   id: string;

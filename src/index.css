@@ -190,6 +190,33 @@
 
 /* Smooth, light scrolling. Live blur is very slow in Android WebView. */
 *, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-* { overscroll-behavior: contain; -webkit-tap-highlight-color: transparent; }
+/* Only vertically: containing sideways scroll too would stop swipes reaching the page pager. */
+* { overscroll-behavior-y: contain; -webkit-tap-highlight-color: transparent; }
 .skydive-scroll, .overflow-y-auto { scroll-behavior: smooth; -webkit-overflow-scrolling: touch; }
 @media (prefers-reduced-motion: reduce) { .skydive-scroll, .overflow-y-auto { scroll-behavior: auto; } }
+
+/* Live blur is very expensive in Android WebView and made swiping and typing stutter. */
+.skydive-lite [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+}
+
+.skydive-pager {
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+}
+.skydive-pager::-webkit-scrollbar {
+  display: none;
+}
+.skydive-pager > * {
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+@keyframes skydive-dot {
+  0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-3px); }
+}
+.skydive-dot {
+  animation: skydive-dot 1.2s infinite ease-in-out;
+}

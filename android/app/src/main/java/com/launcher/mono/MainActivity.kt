@@ -73,6 +73,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val web = NativeWeb({ it.isNotEmpty() && it == bridgeToken }) { id, status, type, data ->
+        val safeType = type.replace(Regex("[^A-Za-z0-9/+.;= _-]"), "")
+        runOnUiThread {
+            webView.evaluateJavascript("window.__skydiveWeb && window.__skydiveWeb('$id', $status, '$safeType', '$data')", null)
+        }
+    }
+
+    private val system = NativeSystem(this, { it.isNotEmpty() && it == bridgeToken }) { notifyPermissions() }
+
+    companion object {
+        private var current: java.lang.ref.WeakReference<MainActivity>? = null
+
+        /** Tells the running launcher page that something happened. [event] is always a constant. */
+        fun emit(event: String) {
+            val activity = current?.get() ?: return
+            activity.runOnUiThread {
+                if (activity::webView.isInitialized) {
+                    activity.webView.evaluateJavascript("window.dispatchEvent(new Event('$event'))", null)
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) emit("skydive-home")
+        system.receive(intent)
+    }
+
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
@@ -134,6 +164,8 @@ class MainActivity : ComponentActivity() {
             addJavascriptInterface(NativeBridge(), "NativeLauncher")
             addJavascriptInterface(voice, "NativeVoice")
             addJavascriptInterface(device, "NativeDevice")
+            addJavascriptInterface(web, "NativeWeb")
+            addJavascriptInterface(system, "NativeSystem")
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     bridgeToken = null
@@ -239,6 +271,8 @@ class MainActivity : ComponentActivity() {
         }
 
         setContentView(webView)
+        current = java.lang.ref.WeakReference(this)
+        system.receive(intent)
 
         // Newer Android draws apps under the system bars; keep the launcher clear of them and the keyboard.
         val frame = findViewById<android.view.View>(android.R.id.content)

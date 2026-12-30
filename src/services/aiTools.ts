@@ -3,6 +3,232 @@ import { getInstalledDeviceApps } from "./nativeBridge";
 export const SKYDIVE_TOOLS = [
   {
     type: "function" as const,
+    name: "web_search",
+    description: "Search the internet from this phone. Use it for anything current or that you are not sure about.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Search words." },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "read_web_page",
+    description: "Read the text of a web page. Only pages returned by web_search or get_news, or a link the user typed.",
+    parameters: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "Full page address." },
+      },
+      required: ["url"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "get_news",
+    description: "Get the latest headlines and summaries, for answering or for drafting news articles.",
+    parameters: {
+      type: "object",
+      properties: {
+        category: { type: "string", description: "World, Africa, Nigeria, Business, Politics, Tech, Science, Health, Education, Sport or Entertainment. Empty for all." },
+        query: { type: "string", description: "Optional words to filter by." },
+      },
+      required: [],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "find_images",
+    description: "Search openly licensed pictures on the internet. They are shown to the user; use the returned url in create_note or update_note.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "What the picture should show." },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "take_photo",
+    description: "Open the camera so the user can take a picture, which you then see. Returns an image id for notes.",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "list_notes",
+    description: "List the saved notes with their ids.",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "read_note",
+    description: "Read one note in full, including its pictures.",
+    parameters: {
+      type: "object",
+      properties: {
+        titleOrId: { type: "string", description: "Note title or id." },
+      },
+      required: ["titleOrId"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "update_note",
+    description: "Change an existing note.",
+    parameters: {
+      type: "object",
+      properties: {
+        titleOrId: { type: "string", description: "Note title or id." },
+        title: { type: "string", description: "New title." },
+        content: { type: "string", description: "New full text, or text to append." },
+        append: { type: "boolean", description: "Add content to the end instead of replacing." },
+        imageIds: { type: "array", items: { type: "string" }, description: "Image ids to attach." },
+        imageUrls: { type: "array", items: { type: "string" }, description: "Picture urls from find_images to attach." },
+      },
+      required: ["titleOrId"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "delete_note",
+    description: "Delete a note. The user is asked to confirm.",
+    parameters: {
+      type: "object",
+      properties: {
+        titleOrId: { type: "string", description: "Note title or id." },
+      },
+      required: ["titleOrId"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "create_task",
+    description: "Create a task or reminder. With dueAt the phone alerts the user at that time. With action, you carry out that instruction yourself at that time.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Clear task title." },
+        description: { type: "string", description: "Optional details." },
+        dueAt: { type: "string", description: "Local date and time as YYYY-MM-DDTHH:mm." },
+        repeat: { type: "string", description: "none, daily or weekly." },
+        action: { type: "string", description: "Optional instruction for yourself to run when due, e.g. 'Get Nigeria news and save a short briefing note'." },
+      },
+      required: ["title"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "delete_task",
+    description: "Delete a task. The user is asked to confirm.",
+    parameters: {
+      type: "object",
+      properties: {
+        titleQuery: { type: "string", description: "Part of the task title." },
+      },
+      required: ["titleQuery"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "list_calendar_events",
+    description: "Read events from the phone's calendar.",
+    parameters: {
+      type: "object",
+      properties: {
+        days: { type: "number", description: "How many days ahead, default 7." },
+      },
+      required: [],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "create_calendar_event",
+    description: "Add an event to the phone's calendar.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Event title." },
+        start: { type: "string", description: "YYYY-MM-DDTHH:mm local time." },
+        end: { type: "string", description: "YYYY-MM-DDTHH:mm local time." },
+        notes: { type: "string", description: "Optional description." },
+        location: { type: "string", description: "Optional place." },
+      },
+      required: ["title", "start"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "draft_email",
+    description: "Open a filled-in email draft in Gmail for the user to check and send. You cannot read the inbox or send by yourself.",
+    parameters: {
+      type: "object",
+      properties: {
+        to: { type: "string", description: "Recipient email, if known." },
+        subject: { type: "string", description: "Subject." },
+        body: { type: "string", description: "Plain text body." },
+      },
+      required: ["subject", "body"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "list_files",
+    description: "List every file in Artifact Studio with its folder path.",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "read_file",
+    description: "Read the full content of an Artifact Studio file.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Folder/name or file name." },
+      },
+      required: ["path"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "write_files",
+    description: "Create or overwrite one or more Artifact Studio files of any type, with folders. For apps put every file under Web Projects/<name>/. React apps: use src/main.jsx (or .tsx) as the entry that renders into #root, import components with relative paths, npm packages are loaded automatically.",
+    parameters: {
+      type: "object",
+      properties: {
+        files: { type: "array", description: "Files to write.", items: { type: "object", properties: { path: { type: "string", description: "Full path such as Web Projects/Todo/src/App.tsx" }, content: { type: "string", description: "Complete file content." } }, required: ["path", "content"] } },
+      },
+      required: ["files"],
+    },
+  },
+  {
+    type: "function" as const,
+    name: "delete_file",
+    description: "Delete an Artifact Studio file. The user is asked to confirm.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Folder/name or file name." },
+      },
+      required: ["path"],
+    },
+  },
+  {
+    type: "function" as const,
     name: "create_note",
     description:
       "Create and save a note inside SkyDive Notes. Use when the user asks to save information, create a shopping list, or jot down a note.",
@@ -17,36 +243,14 @@ export const SKYDIVE_TOOLS = [
           type: "string",
           description: "Full body text of the note.",
         },
+        imageIds: { type: "array", items: { type: "string" }, description: "Image ids to attach." },
+        imageUrls: { type: "array", items: { type: "string" }, description: "Picture urls from find_images to attach." },
         pinned: {
           type: "boolean",
           description: "Whether to pin the note at the top.",
         },
       },
       required: ["title", "content"],
-    },
-  },
-  {
-    type: "function" as const,
-    name: "create_task",
-    description:
-      "Create a task or reminder inside SkyDive Task Manager.",
-    parameters: {
-      type: "object",
-      properties: {
-        title: {
-          type: "string",
-          description: "Clear actionable task title.",
-        },
-        description: {
-          type: "string",
-          description: "Optional details about the task.",
-        },
-        dueLabel: {
-          type: "string",
-          description: "Human-readable reminder/due time such as 'Tomorrow 9:00 AM' or 'Today 5:00 PM'.",
-        },
-      },
-      required: ["title"],
     },
   },
   {
@@ -187,21 +391,6 @@ export const SKYDIVE_TOOLS = [
   },
   {
     type: "function" as const,
-    name: "search_web",
-    description: "Trigger a web search query using the user's configured search bar.",
-    parameters: {
-      type: "object",
-      properties: {
-        query: {
-          type: "string",
-          description: "Search query string.",
-        },
-      },
-      required: ["query"],
-    },
-  },
-  {
-    type: "function" as const,
     name: "create_document",
     description:
       "Create and save a formatted document (DOCX, PDF, TXT, MD, or HTML) in SkyDive Artifact Studio.",
@@ -262,75 +451,6 @@ export const SKYDIVE_TOOLS = [
         },
       },
       required: ["fileName", "title", "slidesMarkdown"],
-    },
-  },
-  {
-    type: "function" as const,
-    name: "create_web_project",
-    description:
-      "Create a multi-file HTML/CSS/JS web project folder inside SkyDive Artifact Studio and open it for live preview.",
-    parameters: {
-      type: "object",
-      properties: {
-        projectName: { type: "string", description: "Project folder name." },
-        html: { type: "string", description: "Complete index.html content." },
-        css: { type: "string", description: "Complete styles.css content." },
-        js: { type: "string", description: "Complete app.js content." },
-      },
-      required: ["projectName", "html", "css", "js"],
-    },
-  },
-  {
-    type: "function" as const,
-    name: "create_file",
-    description:
-      "Create any single file (HTML, CSS, JS, TS, JSON, XML, MD, TXT) in SkyDive Artifact Studio.",
-    parameters: {
-      type: "object",
-      properties: {
-        fileName: { type: "string", description: "File name including extension." },
-        folder: { type: "string", description: "Project folder name." },
-        content: { type: "string", description: "File source content." },
-      },
-      required: ["fileName", "content"],
-    },
-  },
-  {
-    type: "function" as const,
-    name: "read_file",
-    description: "Read metadata and content summary of an existing Artifact Studio file.",
-    parameters: {
-      type: "object",
-      properties: {
-        fileNameOrUri: { type: "string", description: "Filename or skydive:// URI." },
-      },
-      required: ["fileNameOrUri"],
-    },
-  },
-  {
-    type: "function" as const,
-    name: "edit_file",
-    description:
-      "Make a targeted update to an existing Artifact Studio file and record an undo snapshot.",
-    parameters: {
-      type: "object",
-      properties: {
-        fileNameOrUri: { type: "string", description: "Target filename or URI." },
-        newContent: { type: "string", description: "Updated full file content." },
-        changeSummary: { type: "string", description: "Short summary of what changed." },
-      },
-      required: ["fileNameOrUri", "newContent", "changeSummary"],
-    },
-  },
-  {
-    type: "function" as const,
-    name: "list_files",
-    description: "Open Artifact Studio or list workspace files filtered by folder.",
-    parameters: {
-      type: "object",
-      properties: {
-        folder: { type: "string", description: "Optional folder filter." },
-      },
     },
   },
   {
@@ -570,10 +690,6 @@ export const SKYDIVE_TOOLS = [
 ];
 
 export interface ChatRequestBody {
-  message: string;
-  provider?: string;
-  model?: string;
-  history?: Array<{ role: "user" | "assistant"; content: string }>;
   context?: {
     userName?: string;
     customInstructions?: string;
@@ -596,6 +712,7 @@ export function buildLauncherSystemPrompt(body: ChatRequestBody): string {
     `You are the embedded AI assistant inside the SkyDive Android launcher for ${userName}.`,
     "ROLE AND HONESTY:",
     "- You are an assistant embedded in a launcher, not the Android operating system and not an unrestricted device administrator.",
+    "- You can search the web, read pages, find pictures, manage notes, tasks, calendar and Studio files with your tools. Use them instead of saying you cannot.",
     "- Use only the tools and live context actually supplied in this request. Never claim you inspected, changed, opened, sent, deleted, or accessed something unless a tool result confirms it.",
     "- If a capability is unavailable, permission is denied, a package is not installed, or a file is outside an authorised location, say so plainly and give the next supported step. Never invent demo data or pretend an action succeeded.",
     "LAUNCHER ENVIRONMENT:",
@@ -618,13 +735,17 @@ export function buildLauncherSystemPrompt(body: ChatRequestBody): string {
     "- Reply in the user's language, lead with the answer, and use short plain sentences that fit a phone screen.",
     "- If a request is unclear, ask one short question. If you are not sure of a fact, say so.",
     "PRODUCTIVITY AND FILES:",
-    "- Notes and Tasks are local launcher records. Artifact Studio can create and edit its supported file types within its workspace. Phone Intelligence can inspect only indexed metadata and user-authorised folders.",
+    "- You can read, write and delete notes and Artifact Studio files with your tools. Studio takes any text file type and folder structure, and previews HTML and React projects.",
+    "WRITING STYLE:",
+    "- Plain text only. No markdown symbols such as asterisks or hash signs, no decorative quotation marks and no em dashes. Code belongs in files, not in chat.",
+    "- Be conversational, remember what was said earlier, and ask a short follow-up question when it helps.",
     "- AI provider requests use the provider/model configured by the user. Do not claim realtime streaming voice unless a live audio session is actually available; speech recognition and spoken replies may depend on Android/WebView support.",
     "EXECUTION RULES:",
     "- Use the matching function tool for supported actions and chain related actions when useful. If no matching tool exists, explain the limitation instead of simulating the action.",
     "- Before sensitive access or an external action, explain what data is needed and obtain the user's explicit approval where the platform requires it.",
     "- Keep replies concise, calm and actionable. Clearly distinguish a prepared draft from a completed action.",
     `Installed apps (name=package): ${getInstalledDeviceApps().slice(0, 150).map((a) => `${a.label}=${a.packageName}`).join("; ") || "Not available"}.`,
+    `Now: ${new Date().toLocaleString("en-GB", { dateStyle: "full", timeStyle: "short" })} local time.`,
     `LIVE STATE: layout=${body.context?.activeTheme || "minimal"}, wallpaper=${body.context?.activeWallpaper || "dot-split"}.`,
     `Pending tasks (${body.context?.pendingTasksCount ?? 0}): ${body.context?.tasksSummary || "None"}.`,
     `Saved notes (${body.context?.notesCount ?? 0}): ${body.context?.notesSummary || "None"}.`,

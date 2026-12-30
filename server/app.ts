@@ -1,89 +1,6 @@
 import "dotenv/config";
 import express from "express";
-
-interface AllowedFeed {
-  id: string;
-  name: string;
-  category: string;
-  url: string;
-}
-
-const ALLOWED_RSS_FEEDS: AllowedFeed[] = [
-  {
-    id: "bbc-world",
-    name: "BBC World",
-    category: "World",
-    url: "https://feeds.bbci.co.uk/news/world/rss.xml",
-  },
-  {
-    id: "npr-news",
-    name: "NPR News",
-    category: "World",
-    url: "https://feeds.npr.org/1001/rss.xml",
-  },
-  {
-    id: "ars-tech",
-    name: "Ars Technica",
-    category: "Tech",
-    url: "https://feeds.arstechnica.com/arstechnica/technology-lab",
-  },
-  {
-    id: "hn-front",
-    name: "Hacker News",
-    category: "Tech",
-    url: "https://hnrss.org/frontpage",
-  },
-];
-
-function stripXmlHtml(raw: string): string {
-  return raw
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function extractTag(block: string, tag: string): string {
-  const re = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i");
-  const match = block.match(re);
-  return match ? match[1] : "";
-}
-
-function parseRssItems(xml: string, feed: AllowedFeed) {
-  const itemMatches = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || [];
-  return itemMatches.slice(0, 8).map((itemXml, index) => {
-    const title = stripXmlHtml(extractTag(itemXml, "title")) || "Untitled story";
-    const desc = stripXmlHtml(extractTag(itemXml, "description"));
-    const rawLink = stripXmlHtml(extractTag(itemXml, "link"));
-    const pubDate = stripXmlHtml(extractTag(itemXml, "pubDate"));
-
-    let safeUrl = "";
-    try {
-      const parsed = new URL(rawLink);
-      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-        safeUrl = parsed.toString();
-      }
-    } catch {
-      safeUrl = "";
-    }
-
-    return {
-      id: `${feed.id}-${index}-${title.slice(0, 16).replace(/\W+/g, "")}`,
-      title,
-      summary: desc.slice(0, 240) || "Read the full report at the original source.",
-      source: feed.name,
-      feedId: feed.id,
-      url: safeUrl,
-      publishedAt: pubDate ? pubDate.replace(/\s+\+\d{4}$/, "") : "Recent",
-      category: feed.category,
-    };
-  });
-}
+import { mergeNews, NEWS_FEEDS, parseFeed } from "../src/services/newsCore.js";
 
 function describeWmoCode(code: number): string {
   if (code === 0) return "Clear";
@@ -178,57 +95,23 @@ export function createApp() {
     }
   });
 
-  app.get("/api/news", async (req, res) => {
-    const requestedFeed = typeof req.query.feed === "string" ? req.query.feed.trim() : "all";
-    const feeds =
-      requestedFeed && requestedFeed !== "all"
-        ? ALLOWED_RSS_FEEDS.filter((f) => f.id === requestedFeed)
-        : ALLOWED_RSS_FEEDS;
-
-    if (feeds.length === 0) {
-      res.status(400).json({ error: "Unsupported news feed selection." });
+  app.get("/api/news", async (_req, res) => {
+    const results = await Promise.allSettled(
+      NEWS_FEEDS.map(async (feed) => {
+        const resp = await fetch(feed.url, {
+          signal: AbortSignal.timeout(6000),
+          headers: { "User-Agent": "SkyDive-Reader/1.0" },
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return parseFeed(await resp.text(), feed);
+      })
+    );
+    const articles = mergeNews(results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : [])));
+    if (!articles.length) {
+      res.status(502).json({ error: "Unable to reach the news feeds.", articles: [] });
       return;
     }
-
-    try {
-      const results = await Promise.allSettled(
-        feeds.map(async (feed) => {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 5000);
-          try {
-            const resp = await fetch(feed.url, {
-              signal: controller.signal,
-              headers: { "User-Agent": "SkyDive-Reader/1.0" },
-            });
-            if (!resp.ok) {
-              throw new Error(`${feed.name} returned HTTP ${resp.status}`);
-            }
-            const xml = await resp.text();
-            return parseRssItems(xml, feed);
-          } finally {
-            clearTimeout(timer);
-          }
-        })
-      );
-
-      const articles = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
-      if (articles.length === 0) {
-        res.status(502).json({
-          error: "Unable to reach live RSS news feeds in this environment.",
-          articles: [],
-          sources: ALLOWED_RSS_FEEDS.map((f) => ({ id: f.id, name: f.name, category: f.category })),
-        });
-        return;
-      }
-
-      res.json({
-        articles,
-        sources: ALLOWED_RSS_FEEDS.map((f) => ({ id: f.id, name: f.name, category: f.category })),
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to load news feeds.";
-      res.status(500).json({ error: msg, articles: [] });
-    }
+    res.json({ articles });
   });
 
   return app;

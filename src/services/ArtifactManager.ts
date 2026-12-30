@@ -32,22 +32,6 @@ const ARTIFACTS_KEY = "skydive_artifacts_v1";
 const ARTIFACT_HISTORY_KEY = "skydive_artifact_history_v1";
 const ARTIFACT_FOLDERS_KEY = "skydive_artifact_folders_v1";
 
-const ALLOWED_EXTENSIONS = new Set<ArtifactExtension>([
-  "docx",
-  "pdf",
-  "txt",
-  "md",
-  "html",
-  "css",
-  "js",
-  "ts",
-  "json",
-  "xml",
-  "xlsx",
-  "csv",
-  "pptx",
-]);
-
 export function sanitizeFolderName(rawFolder?: string): string {
   const cleaned = (rawFolder || "Documents")
     .replace(/\.\./g, "")
@@ -68,14 +52,16 @@ export function sanitizeFileName(rawName: string, fallbackExt: ArtifactExtension
     .trim();
   const dotIdx = base.lastIndexOf(".");
   if (dotIdx > 0 && dotIdx < base.length - 1) {
-    const extCandidate = base.slice(dotIdx + 1).toLowerCase() as ArtifactExtension;
-    if (ALLOWED_EXTENSIONS.has(extCandidate)) {
+    const extCandidate = base.slice(dotIdx + 1).toLowerCase();
+    if (/^[a-z0-9_]{1,12}$/.test(extCandidate)) {
       return {
         fileName: base,
         extension: extCandidate,
       };
     }
   }
+  // Dotfiles such as .gitignore keep their name.
+  if (/^\.[A-Za-z0-9._-]+$/.test(base)) return { fileName: base, extension: base.slice(1).toLowerCase() };
   const cleanStem = (base.replace(/\.+$/, "") || "untitled-artifact").slice(0, 80);
   return {
     fileName: `${cleanStem}.${fallbackExt}`,
@@ -123,6 +109,10 @@ export function inferCategoryAndMime(ext: ArtifactExtension): {
         category: "presentation",
         fileType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
       };
+    case "svg":
+      return { category: "web", fileType: "image/svg+xml" };
+    default:
+      return { category: "code", fileType: "text/plain" };
   }
 }
 
