@@ -1,3 +1,4 @@
+import { openApp } from "./smart";
 import type { LauncherScreen } from "../types/skydive";
 import { openDeviceFile, readMediaCached, searchRecords, toIndexedFiles } from "./device";
 import { getInstalledDeviceApps, getNativeContacts } from "./nativeBridge";
@@ -39,7 +40,7 @@ export function searchPhone(query: string, sources: SearchSources, perType = 6):
   return [
     ...take(getInstalledDeviceApps(), (a) => has(a.label)).map((a): SearchResult => ({
       id: `app-${a.packageName}`, type: "App", title: a.label, subtitle: "App",
-      open: () => window.NativeLauncher?.launchPackage?.(a.packageName),
+      open: () => openApp(a.packageName),
     })),
     ...take(SCREENS, ([, label]) => has(label)).map(([screen, label]): SearchResult => ({
       id: `screen-${screen}`, type: "Screen", title: label, subtitle: "SkyDive",

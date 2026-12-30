@@ -1,3 +1,4 @@
+import { openApp } from "./smart";
 import { bridgeToken } from "./bridgeToken";
 /**
  * Thin runtime bridge connecting the web launcher UI to the native Android APK
@@ -34,6 +35,8 @@ export interface NativeLauncherBridge {
   listNotifications?: (token: string) => string;
   hasNotificationFeature?: () => boolean;
   versionCode?: () => number;
+  isPlayBuild?: () => boolean;
+  aiImage?: (token: string, provider: string, model: string, body: string, requestId: string) => void;
   installUpdate?: (token: string) => void;
   clearNotifications?: (token: string) => boolean;
   dismissNotification?: (token: string, id: string) => boolean;
@@ -125,7 +128,7 @@ export function getDeviceGoogleApps(): GoogleAppEntry[] {
 export function launchNativeOrWeb(packageName: string, fallbackUrl: string): boolean {
   try {
     if (window.NativeLauncher?.launchPackage) {
-      const ok = window.NativeLauncher.launchPackage(packageName);
+      const ok = openApp(packageName);
       if (ok) return true;
     }
   } catch {
@@ -243,7 +246,7 @@ export function getNativeBatteryLevel(): number | null {
 export function launchInstalledApp(packageName: string): boolean {
   try {
     if (!packageName.trim()) return false;
-    return window.NativeLauncher?.launchPackage?.(packageName) ?? false;
+    return openApp(packageName) ?? false;
   } catch { return false; }
 }
 

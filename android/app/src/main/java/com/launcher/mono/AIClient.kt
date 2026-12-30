@@ -22,6 +22,17 @@ object AIClient {
 
     fun post(provider: String, key: String?, body: String) = send(provider, ENDPOINTS[provider], key, body)
 
+    /** Picture generation, for the two providers that offer it. The model name may not change the host or path. */
+    fun image(provider: String, model: String, key: String?, body: String): Pair<Int, String> {
+        val url = when {
+            !model.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*")) -> null
+            provider == "openai" -> "https://api.openai.com/v1/images/generations"
+            provider == "gemini" -> "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+            else -> null
+        }
+        return send(if (provider == "gemini") "gemini-native" else provider, url, key, body)
+    }
+
     fun models(provider: String, key: String?) = send(provider, MODEL_LISTS[provider], key, null)
 
     private fun send(provider: String, url: String?, key: String?, body: String?): Pair<Int, String> {
@@ -36,6 +47,8 @@ object AIClient {
                 if (provider == "claude") {
                     connection.setRequestProperty("x-api-key", key)
                     connection.setRequestProperty("anthropic-version", "2023-06-01")
+                } else if (provider == "gemini-native") {
+                    connection.setRequestProperty("x-goog-api-key", key)
                 } else {
                     connection.setRequestProperty("Authorization", "Bearer $key")
                 }

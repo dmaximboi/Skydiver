@@ -160,8 +160,8 @@ export const GalleryScreen: React.FC<GalleryScreenProps> = ({
           {filtered.length === 0 ? (
             <div className="rounded-2xl bg-[#FFFFFF] border border-[#E5E5E5] p-6 text-center space-y-2">
               <p className="text-[13px] font-semibold text-[#262626]">{query ? "No matching photos found." : "Your gallery is empty."}</p>
-              <p className="text-[11px] text-[#737373]">Allow photo access to see your phone's gallery here, or pick a few photos.</p>
-              {hasDevice() && <button type="button" onClick={() => requestPermission("photos")} className="mx-auto block px-4 py-2 rounded-full bg-[#171717] text-white text-[12px] font-semibold">Allow access to phone photos</button>}
+              <p className="text-[11px] text-[#737373]">{window.NativeLauncher?.isPlayBuild?.() ? "Pick the photos you want to see here." : "Allow photo access to see your phone's gallery here, or pick a few photos."}</p>
+              {hasDevice() && !window.NativeLauncher?.isPlayBuild?.() && <button type="button" onClick={() => requestPermission("photos")} className="mx-auto block px-4 py-2 rounded-full bg-[#171717] text-white text-[12px] font-semibold">Allow access to phone photos</button>}
               <button type="button" onClick={() => pickerRef.current?.click()} className="mx-auto px-4 py-2 rounded-full border border-[#D4D4D4] text-[12px] font-semibold">Pick photos</button>
             </div>
           ) : (

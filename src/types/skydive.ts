@@ -12,7 +12,8 @@ export type LauncherScreen =
   | "appDrawer"
   | "googleApp"
   | "artifactStudio"
-  | "phoneIntelligence";
+  | "phoneIntelligence"
+  | "smart";
 
 export type WallpaperId =
   | "dot-split"
@@ -98,6 +99,7 @@ export interface SkyDiveTask {
 }
 
 export interface ChatMessage {
+  reported?: boolean;
   id: string;
   role: "user" | "assistant";
   content: string;

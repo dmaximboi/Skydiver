@@ -21,7 +21,7 @@ export function createApp() {
     if (req.headers.origin === "https://appassets.androidplatform.net") {
       res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
       res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-      res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
       if (req.method === "OPTIONS") {
         res.sendStatus(204);
         return;
@@ -93,6 +93,44 @@ export function createApp() {
       const msg = err instanceof Error ? err.message : "Weather lookup failed.";
       res.status(500).json({ error: msg });
     }
+  });
+
+  // AI content reports from users. Set REPORT_WEBHOOK_URL to receive them; they are also logged.
+  let windowStart = 0;
+  let received = 0;
+  app.post("/api/report", express.json({ limit: "20kb" }), async (req, res) => {
+    if (Date.now() - windowStart > 600_000) [windowStart, received] = [Date.now(), 0];
+    if (++received > 30) {
+      res.status(429).json({ error: "Too many reports right now. Try again later." });
+      return;
+    }
+    const clip = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+    const report = {
+      reason: clip(req.body?.reason, 200),
+      content: clip(req.body?.content, 4000),
+      model: clip(req.body?.model, 100),
+      at: new Date().toISOString(),
+    };
+    if (!report.reason) {
+      res.status(400).json({ error: "A reason is required." });
+      return;
+    }
+    console.log("AI content report", JSON.stringify(report));
+    const hook = process.env.REPORT_WEBHOOK_URL;
+    if (hook) {
+      const text = `SkyDive AI report: ${report.reason}\n${report.model}\n${report.content}`;
+      const sent = await fetch(hook, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...report, text, content: text.slice(0, 1900) }),
+        signal: AbortSignal.timeout(6000),
+      }).then((r) => r.ok, () => false);
+      if (!sent) {
+        res.status(502).json({ error: "The report could not be delivered. Try again." });
+        return;
+      }
+    }
+    res.json({ ok: true });
   });
 
   app.get("/api/news", async (_req, res) => {

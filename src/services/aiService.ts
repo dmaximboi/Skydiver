@@ -306,3 +306,35 @@ export function summarizeNewsOrText(params: {
 }): Promise<string> {
   return summarizeContent({ ...params, chunks: [params.text], kind: "news" });
 }
+
+// Pictures: only OpenAI and Gemini offer them. Model names are asked for, not fixed.
+const IMAGE_MODEL: Partial<Record<AIProviderId, RegExp>> = { openai: /^gpt-image/, gemini: /banana|flash.*image/ };
+
+export async function generateImage(prompt: string, preferred: AIProviderId): Promise<string> {
+  const provider = [preferred, "gemini" as const, "openai" as const].find((p) => IMAGE_MODEL[p] && hasAIKey(p));
+  if (!provider) throw new Error("Pictures need a Gemini or ChatGPT (OpenAI) API key. Add one in Settings > AI.");
+  if (!window.NativeLauncher?.aiImage) throw new Error(NEEDS_APP);
+
+  const list = await call(provider, (id) => window.NativeLauncher!.aiModels!(token, provider, id));
+  const rank = (id: string) => (/pro|lite|mini/.test(id) ? 0 : 2) + (id.includes("banana") ? 1 : 0);
+  const model = (list.data ?? [])
+    .map((m: { id: string }) => m.id.replace(/^models\//, ""))
+    .filter((id: string) => IMAGE_MODEL[provider]!.test(id))
+    .sort((a: string, b: string) => rank(b) - rank(a) || b.localeCompare(a, undefined, { numeric: true }))[0];
+  if (!model) throw new Error("This key has no picture model available.");
+
+  const body =
+    provider === "openai"
+      ? { model, prompt, size: "1024x1024" }
+      : { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ["TEXT", "IMAGE"] } };
+  const data = await call(provider, (id) => window.NativeLauncher!.aiImage!(token, provider, model, JSON.stringify(body), id));
+
+  if (provider === "openai") {
+    const b64 = data.data?.[0]?.b64_json;
+    if (b64) return `data:image/png;base64,${b64}`;
+  } else {
+    const part = data.candidates?.[0]?.content?.parts?.find((p: any) => p.inlineData?.data);
+    if (part) return `data:${part.inlineData.mimeType || "image/png"};base64,${part.inlineData.data}`;
+  }
+  throw new Error("The model did not return a picture. Try describing it differently.");
+}

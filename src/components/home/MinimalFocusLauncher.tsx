@@ -1,3 +1,4 @@
+import { openApp } from "../../services/smart";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
@@ -57,6 +58,7 @@ interface MinimalFocusLauncherProps {
   onSelectNotification: (item: SkyDiveNotificationItem) => void;
   onClearNotifications: () => void;
   discovery: React.ReactNode;
+  smartRow?: React.ReactNode;
   onAiSubmit: (text: string) => void;
   onAskInBackground: (text: string) => void;
   onToggleAiMic: () => void;
@@ -95,6 +97,7 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
   onSelectNotification,
   onClearNotifications,
   discovery,
+  smartRow,
   onAiSubmit,
   onAskInBackground,
   onToggleAiMic,
@@ -253,7 +256,7 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
       id: "chrome",
       label: "Chrome",
       action: () => {
-        if (!window.NativeLauncher?.launchPackage?.("com.android.chrome")) window.open("https://www.google.com", "_blank");
+        if (!openApp("com.android.chrome")) window.open("https://www.google.com", "_blank");
       },
     },
     { id: "camera", label: "Camera", action: () => onNavigate("camera") },
@@ -676,6 +679,8 @@ export const MinimalFocusLauncher: React.FC<MinimalFocusLauncherProps> = ({
                 )}
               </div>
             </div>
+
+            {smartRow && !quickSearch && !searchFocused && <div className="w-full max-w-3xl mx-auto shrink-0 pb-1">{smartRow}</div>}
 
             {/* Active type-to-filter readout (stays ultra-clean when empty) */}
             <div className="w-full max-w-3xl mx-auto flex items-center justify-between gap-2 shrink-0 min-h-[30px]">

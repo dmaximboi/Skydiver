@@ -1,3 +1,5 @@
+import { ImageViewer } from "../ImageViewer";
+import { ReportSheet } from "../ReportSheet";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowUp, FileText, Paperclip, Plus, Search, Square, Trash2, Wrench, X } from "lucide-react";
 import type { AIProviderId, ChatMessage, SkyDiveConversation } from "../../types/skydive";
@@ -18,6 +20,7 @@ interface ConversationsScreenProps {
   onSwitchProvider: (provider: AIProviderId) => void;
   onSendMessage: (conversationId: string, text: string, images: string[], files: Array<{ name: string; text: string }>) => void;
   onStop: (conversationId: string) => void;
+  onReported: (conversationId: string, messageId: string) => void;
   /** Chats waiting for an answer, with what the assistant is doing. */
   pending: Record<string, string>;
   /** Content shared into SkyDive from another app. */
@@ -34,7 +37,10 @@ async function readAttachment(file: File): Promise<Attachment> {
   return { name: file.name, text: await extractFileText(file) };
 }
 
-const Bubble = React.memo(({ msg }: { msg: ChatMessage }) => (
+const Bubble = React.memo(({ msg, onView, onReport }: { msg: ChatMessage; onView: (msg: ChatMessage, imageId: string) => void; onReport: (msg: ChatMessage) => void }) =>
+  msg.reported ? (
+    <p className="text-[12px] italic text-[#737373] px-1">You reported this reply. It is hidden.</p>
+  ) : (
   <div className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}>
     <div
       className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed select-text ${
@@ -44,7 +50,9 @@ const Bubble = React.memo(({ msg }: { msg: ChatMessage }) => (
       {msg.images && (
         <div className="flex flex-wrap gap-1.5 mb-1.5">
           {msg.images.map((id) => (
-            <StoredImage key={id} id={id} className="max-h-40 rounded-xl object-cover" />
+            <button key={id} type="button" onClick={() => onView(msg, id)} aria-label="Open picture">
+              <StoredImage id={id} className="max-h-40 rounded-xl object-cover" />
+            </button>
           ))}
         </div>
       )}
@@ -65,9 +73,15 @@ const Bubble = React.memo(({ msg }: { msg: ChatMessage }) => (
         </div>
       )}
     </div>
-    <span className="text-[10px] text-[#A3A3A3] mt-1 px-1">{msg.timestamp}</span>
+    <span className="text-[10px] text-[#A3A3A3] mt-1 px-1">
+      {msg.timestamp}
+      {msg.role === "assistant" && (
+        <button type="button" onClick={() => onReport(msg)} className="ml-3 underline">Report</button>
+      )}
+    </span>
   </div>
-));
+  )
+);
 
 export const ConversationsScreen: React.FC<ConversationsScreenProps> = ({
   conversations,
@@ -79,6 +93,7 @@ export const ConversationsScreen: React.FC<ConversationsScreenProps> = ({
   onSwitchProvider,
   onSendMessage,
   onStop,
+  onReported,
   pending,
   shared,
   onSharedUsed,
@@ -89,6 +104,9 @@ export const ConversationsScreen: React.FC<ConversationsScreenProps> = ({
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [problem, setProblem] = useState("");
+  const [viewing, setViewing] = useState<{ msg: ChatMessage; id: string } | null>(null);
+  const [reporting, setReporting] = useState<ChatMessage | null>(null);
+  const view = React.useCallback((msg: ChatMessage, id: string) => setViewing({ msg, id }), []);
   const endRef = useRef<HTMLDivElement>(null);
 
   // A new chat is not in the list until its first message is sent.
@@ -243,7 +261,7 @@ export const ConversationsScreen: React.FC<ConversationsScreenProps> = ({
                 </p>
               </div>
             )}
-            {activeConv?.messages.map((msg) => <Bubble key={msg.id} msg={msg} />)}
+            {activeConv?.messages.map((msg) => <Bubble key={msg.id} msg={msg} onView={view} onReport={setReporting} />)}
             {busy && (
               <div className="inline-block rounded-2xl bg-white border border-[#E5E5E5] px-3.5 py-2.5 text-[13px] text-[#525252]">
                 <ThinkingWords status={pending[activeId]} />
@@ -308,6 +326,21 @@ export const ConversationsScreen: React.FC<ConversationsScreenProps> = ({
             </div>
           </form>
         </>
+      )}
+      {viewing && (
+        <ImageViewer
+          id={viewing.id}
+          onClose={() => setViewing(null)}
+          onReport={viewing.msg.role === "assistant" ? () => { setReporting(viewing.msg); setViewing(null); } : undefined}
+        />
+      )}
+      {reporting && (
+        <ReportSheet
+          content={[reporting.content, ...(reporting.toolsExecuted?.map((t) => t.summary) ?? [])].join("\n")}
+          model={activeConv?.provider ?? ""}
+          onClose={() => setReporting(null)}
+          onDone={() => { onReported(activeId, reporting.id); setReporting(null); }}
+        />
       )}
     </div>
   );

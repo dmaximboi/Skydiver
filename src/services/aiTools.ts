@@ -51,6 +51,23 @@ export const SKYDIVE_TOOLS = [
     },
   },
   {
+    name: "generate_image",
+    description: "Create a new picture from a description with an image model. Costs the user money, so only use it when they ask for a picture to be made. Use find_images for real photos.",
+    parameters: { type: "object", properties: { prompt: { type: "string", description: "Detailed description of the picture." } }, required: ["prompt"] },
+  },
+  {
+    name: "set_focus",
+    description: "Start focus mode, pausing distracting apps, or end it with minutes 0.",
+    parameters: {
+      type: "object",
+      properties: {
+        minutes: { type: "number", description: "How long. 0 ends focus." },
+        apps: { type: "array", items: { type: "string" }, description: "App names to pause. Omit to use the user's saved list." },
+      },
+      required: ["minutes"],
+    },
+  },
+  {
     type: "function" as const,
     name: "take_photo",
     description: "Open the camera so the user can take a picture, which you then see. Returns an image id for notes.",
@@ -288,14 +305,14 @@ export const SKYDIVE_TOOLS = [
     type: "function" as const,
     name: "open_app",
     description:
-      "Open a SkyDive section or third-party app shortcut (gallery, notes, conversations, tasks, call, message, settings, gmail, calendar, location, playstore).",
+      "Open a SkyDive section or third-party app shortcut (gallery, notes, conversations, tasks, call, message, settings, smart, gmail, calendar, location, playstore).",
     parameters: {
       type: "object",
       properties: {
         target: {
           type: "string",
           description:
-            "One of: gallery, notes, conversations, tasks, call, message, settings, gmail, calendar, location, playstore",
+            "One of: gallery, notes, conversations, tasks, call, message, settings, smart, gmail, calendar, location, playstore",
         },
       },
       required: ["target"],
@@ -649,7 +666,7 @@ export const SKYDIVE_TOOLS = [
       properties: {
         screen: {
           type: "string",
-          description: "One of: home, conversations, notes, tasks, gallery, call, message, settings, themeUI, camera, appDrawer, artifactStudio, phoneIntelligence.",
+          description: "One of: home, conversations, notes, tasks, gallery, call, message, settings, themeUI, camera, appDrawer, artifactStudio, phoneIntelligence, smart (focus mode, briefing, app folders).",
         },
         settingsTab: {
           type: "string",

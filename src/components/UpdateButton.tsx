@@ -5,7 +5,8 @@ const LATEST = "https://api.github.com/repos/dmaximboi/Skydiver/releases/latest"
 
 /** "banner" appears only when a newer build exists; "settings" also reports the current state. */
 export const UpdateButton: React.FC<{ variant: "banner" | "settings" }> = ({ variant }) => {
-  const current = window.NativeLauncher?.versionCode?.() ?? 0;
+  // Google Play updates the Play build itself.
+  const current = window.NativeLauncher?.isPlayBuild?.() ? 0 : window.NativeLauncher?.versionCode?.() ?? 0;
   const [latest, setLatest] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [hidden, setHidden] = useState(false);

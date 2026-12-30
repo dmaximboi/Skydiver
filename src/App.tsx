@@ -94,6 +94,10 @@ import {
 import { SkyDiveHomeScreen } from "./components/home/SkyDiveHomeScreen";
 import { MinimalFocusLauncher } from "./components/home/MinimalFocusLauncher";
 import { HomeSwipePager, type HomePageId } from "./components/home/HomeSwipePager";
+import { SmartScreen, BRIEFING_ID, BRIEFING_PROMPT } from "./components/screens/SmartScreen";
+import { SmartRow } from "./components/home/SmartRow";
+import { FocusGate } from "./components/FocusGate";
+import { isPaused } from "./services/smart";
 import { DiscoveryPage } from "./components/home/DiscoveryPage";
 import { AllAppsPage } from "./components/home/AllAppsPage";
 import { SkyDiveMenu } from "./components/home/SkyDiveMenu";
@@ -720,13 +724,16 @@ export default function App() {
           const packageName = String(args.packageName || "").trim();
           const installed = getInstalledDeviceApps();
           const app = installed.find((item) => item.packageName === packageName);
-          const opened = Boolean(app && launchInstalledApp(packageName));
+          const paused = isPaused(packageName);
+          const opened = Boolean(app && !paused && launchInstalledApp(packageName));
           appendLog("open_installed_app", "PACKAGE_INTENT", opened, packageName || "missing package");
           executed.push({
             name: call.name,
             summary: opened
               ? "Opened " + app!.label + "."
-              : "Could not open that app. It is not in the installed-app list or Android refused the launch.",
+              : paused
+                ? "That app is paused by focus mode."
+                : "Could not open that app. It is not in the installed-app list or Android refused the launch.",
           });
         } else if (call.name === "open_app") {
           const target = String(args.target || "").toLowerCase();
@@ -1380,6 +1387,7 @@ export default function App() {
         seenUrls,
         shownImages,
         takePhoto,
+        provider: firstProviderWithKey(settings.aiProvider),
         background: isBackground,
         openStudio: (artifactId) => {
           setActiveArtifactId(artifactId);
@@ -1466,6 +1474,43 @@ export default function App() {
   const runRef = useRef(handleRunPrompt);
   runRef.current = handleRunPrompt;
 
+  const weatherRef = useRef(weather);
+  weatherRef.current = weather;
+  const withWeather = (prompt: string) => {
+    const w = weatherRef.current;
+    return w ? `${prompt}\nWeather now in ${w.locationLabel}: ${w.tempC}°C, ${w.condition}.` : prompt;
+  };
+
+  const setBriefing = (time: string | null) => {
+    setTasks((prev) => {
+      const rest = prev.filter((t) => t.id !== BRIEFING_ID);
+      if (!time) {
+        system.cancelAlarm(BRIEFING_ID);
+        return rest;
+      }
+      const [hours, minutes] = time.split(":").map(Number);
+      const due = new Date();
+      due.setHours(hours, minutes, 0, 0);
+      if (due.getTime() <= Date.now()) due.setDate(due.getDate() + 1);
+      system.requestNotifications();
+      return [
+        {
+          id: BRIEFING_ID,
+          title: "Daily briefing",
+          description: "Tasks, calendar, weather and news",
+          completed: false,
+          dueAt: due.getTime(),
+          dueLabel: formatDue(due.getTime(), "daily"),
+          repeat: "daily" as const,
+          action: BRIEFING_PROMPT,
+          source: "manual" as const,
+          createdAt: new Date().toISOString(),
+        },
+        ...rest,
+      ];
+    });
+  };
+
   const openConversation = (id: string) => {
     if (!id) return;
     setActiveConvId(id);
@@ -1507,7 +1552,7 @@ export default function App() {
       setTasks(tasksRef.current);
       for (const task of due) {
         if (task.action) {
-          void runRef.current(task.action, `conv-task-${task.id}-${Date.now()}`, { background: true, title: task.title });
+          void runRef.current(task.id === BRIEFING_ID ? withWeather(task.action) : task.action, `conv-task-${task.id}-${Date.now()}`, { background: true, title: task.title });
         } else if (!system.available()) {
           setNotifications((prev) => [
             { id: `due-${task.id}-${Date.now()}`, app: "Tasks", title: task.title, body: "Due now", time: formatShortTime(), unread: true, actionType: "task" },
@@ -1938,6 +1983,7 @@ export default function App() {
             />
               }
               onAskInBackground={askInBackground}
+              smartRow={<SmartRow onOpenSmart={() => setScreen("smart")} />}
               searchSources={searchSources}
               now={now}
               settings={settings}
@@ -2253,6 +2299,30 @@ export default function App() {
             pending={pending}
             shared={shared}
             onSharedUsed={() => setShared(null)}
+            onReported={(convId, messageId) =>
+              setConversations((prev) =>
+                prev.map((c) =>
+                  c.id === convId
+                    ? { ...c, messages: c.messages.map((m) => (m.id === messageId ? { ...m, reported: true, content: "", images: undefined, toolsExecuted: undefined } : m)) }
+                    : c
+                )
+              )
+            }
+            onBack={() => setScreen("home")}
+          />
+        )}
+
+        {screen === "smart" && (
+          <SmartScreen
+            tasks={tasks}
+            provider={firstProviderWithKey(settings.aiProvider)}
+            onSetBriefing={setBriefing}
+            onBriefNow={() => {
+              const id = `conv-${Date.now()}`;
+              setActiveConvId(id);
+              setScreen("conversations");
+              void handleRunPrompt(withWeather(BRIEFING_PROMPT), id, { title: "Daily briefing" });
+            }}
             onBack={() => setScreen("home")}
           />
         )}
@@ -2629,6 +2699,7 @@ export default function App() {
         </div>
       )}
       <UpdateButton variant="banner" />
+      <FocusGate />
       <Onboarding name={settings.userName} onDone={(userName) => setSettings((prev) => ({ ...prev, userName }))} />
       {showStartup && (
         <div className="fixed inset-0 z-[100] bg-[#090909] text-white flex flex-col items-center justify-center px-6 py-10 animate-in fade-in duration-300">

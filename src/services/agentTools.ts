@@ -1,6 +1,8 @@
 import type { MutableRefObject, Dispatch, SetStateAction } from "react";
-import type { PlannedToolCall, SkyDiveArtifact, SkyDiveNote, SkyDiveTask } from "../types/skydive";
-import type { ToolOutcome } from "./aiService";
+import type { AIProviderId, PlannedToolCall, SkyDiveArtifact, SkyDiveNote, SkyDiveTask } from "../types/skydive";
+import { generateImage, type ToolOutcome } from "./aiService";
+import { getInstalledDeviceApps } from "./nativeBridge";
+import { getFocus, startFocus, stopFocus } from "./smart";
 import { createArtifactRecord } from "./ArtifactManager";
 import { downscaleImage, loadImage, saveImage } from "./blobStore";
 import { loadNews } from "./news";
@@ -24,6 +26,7 @@ export interface ToolContext {
   /** True when nobody is watching this chat, so nothing may pop up. */
   background: () => boolean;
   openStudio: (artifactId: string) => void;
+  provider: AIProviderId;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -99,6 +102,25 @@ export async function runTool(call: PlannedToolCall, ctx: ToolContext): Promise<
         }
       }
       return ok(images.length ? images.map((i) => `${i.title} (by ${i.credit})\n${i.url}`).join("\n\n") : "No pictures found.");
+    }
+    case "generate_image": {
+      const url = await generateImage(str(args.prompt), ctx.provider);
+      const id = await saveImage(await downscaleImage(await (await fetch(url)).blob(), 1280));
+      ctx.shownImages.push(id);
+      return ok(`Made a picture of: ${str(args.prompt).replace(/\s+/g, " ").slice(0, 90)}\nIt is shown to the user. Image id ${id}.`);
+    }
+    case "set_focus": {
+      const minutes = Number(args.minutes) || 0;
+      if (minutes <= 0) {
+        stopFocus();
+        return ok("Focus mode ended.");
+      }
+      const wanted = list(args.apps).map((n) => n.toLowerCase());
+      const found = getInstalledDeviceApps().filter((x) => wanted.includes(x.label.toLowerCase())).map((x) => x.packageName);
+      const apps = found.length ? found : getFocus().apps;
+      if (!apps.length) return ok("No apps chosen. Ask which apps to pause.");
+      startFocus(Math.min(minutes, 720), apps);
+      return ok(`Focus mode is on for ${minutes} minutes, pausing ${apps.length} apps.`);
     }
     case "take_photo": {
       if (ctx.background()) return ok("The camera can only open while the user is watching.");
@@ -256,6 +278,8 @@ export const TOOL_STATUS: Record<string, string> = {
   get_news: "Gathering the news",
   find_images: "Looking for pictures",
   take_photo: "Waiting for your photo",
+  generate_image: "Painting your picture",
+  set_focus: "Setting up focus",
   write_files: "Writing files",
   read_file: "Reading your file",
   create_note: "Saving a note",

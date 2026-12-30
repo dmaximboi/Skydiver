@@ -34,7 +34,9 @@ class DeviceBridge(
     )
 
     private fun permissions(name: String): List<String> = when (name) {
+        // The Play build shows pictures through the system picker instead.
         "photos" -> when {
+            BuildConfig.PLAY -> emptyList()
             Build.VERSION.SDK_INT >= 34 -> listOf(
                 Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,
                 Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED

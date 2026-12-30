@@ -526,6 +526,17 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun isPlayBuild(): Boolean = BuildConfig.PLAY
+
+        @JavascriptInterface
+        fun aiImage(token: String, provider: String, model: String, body: String, requestId: String) {
+            if (token != bridgeToken || !requestId.matches(Regex("[A-Za-z0-9_]+"))) return
+            thread {
+                reply(requestId, AIClient.image(provider, model, keyStore.read(provider), body))
+            }
+        }
+
+        @JavascriptInterface
         fun versionCode(): Int = BuildConfig.VERSION_CODE
 
         @JavascriptInterface
